@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#061461">
+<title>스노우 팝! 크리스마스 대작전</title>
+<meta name="description" content="포포의 썰매로 눈덩이를 튕겨 선물을 터뜨리고 눈사람 보스를 물리쳐요.">
+<link rel="icon" type="image/webp" href="art/berry.webp">
+<link rel="preload" as="image" href="art/logo.webp">
+<link rel="preload" as="image" href="art/popo.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="on" viewBox="0 0 32 32"><path d="M3 12q0-2 2-2h4l7-6q2-1 2 1v22q0 2-2 1l-7-6H5q-2 0-2-2Z"/><path d="M22 11q5 5 0 10m4-15q9 10 0 20" stroke="currentColor" stroke-width="3.1" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="off" viewBox="0 0 32 32"><path d="M3 12q0-2 2-2h4l7-6q2-1 2 1v22q0 2-2 1l-7-6H5q-2 0-2-2Z"/><path d="m22 12 8 8m0-8-8 8" stroke="currentColor" stroke-width="3.1" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="ask" viewBox="0 0 32 32"><path d="M8.6 10.2c.2-9.4 15.6-9.2 15.1-.4-.3 5.3-7.7 5.2-7.7 10" stroke-width="5.2" stroke="currentColor" fill="none" stroke-linecap="round"/><circle cx="16" cy="27" r="3.1"/></symbol>
+<symbol id="pause" viewBox="0 0 32 32"><rect x="6" y="5" width="7.5" height="22" rx="2"/><rect x="18.5" y="5" width="7.5" height="22" rx="2"/></symbol>
+<symbol id="play" viewBox="0 0 32 32"><path d="M6 5Q6 1 10 3L28 14Q31 16 28 18L10 29Q6 31 6 27Z"/></symbol>
+<symbol id="watch" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"><circle cx="16" cy="18" r="11.7"/><path d="M16 18V11M16 6V2m-3 0h6m6 8 2.5-3M16 18l5 2"/></g></symbol>
+<symbol id="close" viewBox="0 0 32 32"><path d="M7 7l18 18M7 25 25 7" fill="none" stroke="currentColor" stroke-width="5.3" stroke-linecap="round"/></symbol>
+<symbol id="house" viewBox="0 0 32 32"><path d="m3 14 11-10q2-2 4 0l11 10q2 3-2 3v9q0 3-3 3h-5v-9h-6v9H8q-3 0-3-3v-9q-4 0-2-3"/></symbol>
+<symbol id="retry" viewBox="0 0 32 32"><path d="M5 13A11.5 11.5 0 1 1 6 22M5 5v9h9" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+</defs></svg>
+<div id="scene" aria-hidden="true"></div>
+<canvas id="snow" aria-hidden="true"></canvas>
+<main id="home" aria-label="스노우 팝!">
+ <div class="home-bar">
+  <button id="best" class="glass trophy" aria-label="기록 보기"><img src="art/cup.webp" alt=""><span>최고 기록<strong id="bestNum">0</strong></span></button>
+  <div class="tools">
+    <button class="glass circle audio" aria-label="소리 끄기"><svg><use href="#on"/></svg></button>
+    <button id="help" class="glass circle" aria-label="게임 방법"><svg><use href="#ask"/></svg></button>
+  </div>
+ </div>
+ <h1><img src="art/logo.webp" alt="Snow Pop!" draggable="false"></h1>
+ <div class="popo"><img src="art/popo.webp" alt="" draggable="false"></div>
+ <div class="start-group">
+   <button class="cta" id="start"><svg><use href="#play"/></svg>게임 시작</button>
+   <button id="rush" class="glass small"><svg><use href="#watch"/></svg>60초 러시</button>
+ </div>
+</main>
+<section id="playfield" hidden aria-label="플레이">
+ <div id="hud">
+  <div class="info"><b id="level">STAGE 1</b><div id="lives"></div></div>
+  <div id="score">0</div>
+  <div class="tools">
+   <button class="glass circle audio" aria-label="소리 끄기"><svg><use href="#on"/></svg></button>
+   <button id="pauseBtn" class="glass circle" aria-label="일시정지"><svg><use href="#pause"/></svg></button>
+  </div>
+  <div id="fire"><span>FEVER</span><div class="track"><div id="bar"></div></div></div>
+ </div>
+ <div id="arena">
+  <canvas id="field" tabindex="0" aria-label="화면을 눌러 발사하고 좌우로 밀어 받아치세요"></canvas>
+  <div id="hint"><b>화면을 눌러 발사!</b><span>좌우로 움직여 눈덩이를 받아요</span></div>
+ </div>
+</section>
+<dialog id="panel" aria-labelledby="heading"><div id="sheet"></div></dialog>
+<script type="module" src="main.js"></script>
+</body></html>
