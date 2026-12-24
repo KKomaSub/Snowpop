@@ -49,7 +49,7 @@ export const pets=[
  ['seal','포동',8,750,{zone:18},10,'빙하 자석','14초간 아이템 자동 수집',24],
  ['panda','바오',10,1000,{points:15},12,'대나무 간식','하트 1개 회복. 하트가 가득 차거나 러시일 때는 방패 1개',40],
  ['wyrm','용용이',14,1600,{blast:20},16,'용의 숨결','선물 6개 또는 보스 3회 공격',38]
-].map(([id,name,level,cost,base,unlock,skill,detail,need])=>({id,name,level,cost,base,unlock,skill,detail,need,src:'art/pet-'+id+'.webp'}));
+].map(([id,name,level,cost,base,unlock,skill,detail,need])=>({id,name,level,cost,base,unlock,skill,detail,need,rest:({panda:12,cub:9,fox:6,deer:9,seal:9})[id]||5,src:'art/pet-'+id+'.webp'}));
 export const upgrades=[
  ['width','넓은 썰매',1,60,3,5,'sled.svg'],
  ['points','별빛 점수',1,70,4,6,'star.webp'],

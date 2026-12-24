@@ -1,3 +1,4 @@
+import {createAudio} from './audio.js';
 import {W,SnowGame,perks} from './game.js';
 import {preload,Painter,snowGlobe} from './paint.js';
 import {profile,progress,fmt,loadout,startMeter,settle,slot,milestones,bond} from './growth.js';
@@ -33,72 +34,34 @@ function best(){
 }
 persist();best();
 let game=null,draw=null,modal='',pointer=null,acc=0,last=0,marks,scoreKey,lifeKey,stageKey,skillKey,saveClock=0;
-let ctx,bgm,loading=null;
-const buffers={},latest={},offsets={home:0,music:0};
+const audio=createAudio({
+ enabled:()=>data.sound,
+ track:()=>document.hidden||modal==='pause'?null:game&&modal!=='over'?'music':'home',
+ refresh:audioUI
+});
+const {fx,sync:music,start:initSound}=audio;
 function audioUI(){
- const pending=data.sound&&ctx?.state!=='running';
+ const pending=audio.waiting();
  for(const btn of document.querySelectorAll('.audio')){
+  const label=pending?'배경음악 재생':data.sound?'소리 끄기':'소리 켜기';
+  if(btn.getAttribute('aria-label')===label)continue;
   btn.innerHTML=icon(pending?'note':data.sound?'on':'off');
-  btn.setAttribute('aria-label',pending?'배경음악 재생':data.sound?'소리 끄기':'소리 켜기');
+  btn.setAttribute('aria-label',label);
   btn.classList.toggle('waiting',pending)
  }
 }
-function initSound(gesture=true){
- if(!data.sound)return;
- try{
-  if(!ctx){
-   ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
-   ctx.onstatechange=()=>{audioUI();music()}
-  }
-  if(gesture&&ctx.state!=='running')ctx.resume().then(music).catch(()=>{});
-  if(!loading){
-   loading=Promise.all(['home','pop','reward','bounce','boom','fall','swish','music'].map(async name=>{
-    try{
-     const r=await fetch('fx/'+name+'.mp3');if(!r.ok)throw Error('audio');
-     buffers[name]=await ctx.decodeAudioData(await r.arrayBuffer());
-     if(name==='music'||name==='home')music()
-    }catch{}
-   })).finally(()=>{if(!buffers.home||!buffers.music)loading=null})
-  }
-  music()
- }catch{}
-}
-function fx(name,gain=.48,pitch=1,gap=.045){
- if(!data.sound||!ctx||!buffers[name]||document.hidden||ctx.state!=='running')return;
- if(ctx.currentTime-(latest[name]??-10)<gap)return;
- latest[name]=ctx.currentTime;
- const src=ctx.createBufferSource(),vol=ctx.createGain();
- src.buffer=buffers[name];src.playbackRate.value=pitch;vol.gain.value=gain;
- src.connect(vol).connect(ctx.destination);src.start()
-}
-function music(){
- if(!ctx)return;
- const desired=!data.sound||document.hidden||ctx.state!=='running'||modal==='pause'?null:game&&modal!=='over'?'music':'home';
- const now=ctx.currentTime;
- if(bgm?.name===desired)return;
- if(bgm){
-  const {src,vol,at,name}=bgm;
-  offsets[name]=(offsets[name]+now-at)%src.buffer.duration;
-  vol.gain.cancelScheduledValues(now);vol.gain.setValueAtTime(vol.gain.value,now);
-  const end=now+(desired?.24:.045);vol.gain.linearRampToValueAtTime(0,end);src.stop(end+.005);bgm=null
- }
- if(!desired||!buffers[desired])return;
- const src=ctx.createBufferSource(),vol=ctx.createGain();src.buffer=buffers[desired];src.loop=true;
- vol.gain.setValueAtTime(0,now);vol.gain.linearRampToValueAtTime(desired==='home'?.25:.28,now+.26);
- src.connect(vol).connect(ctx.destination);src.start(0,offsets[desired]);
- bgm={name:desired,src,vol,at:now}
-}
 function toggleSound(){
- const pending=data.sound&&ctx?.state!=='running';
- data.sound=pending||!data.sound;persist();if(data.sound)initSound();music();audioUI()
+ data.sound=audio.waiting()||!data.sound;persist();initSound()
 }
 function unlockSound(e){
- if(e.target.closest?.('.audio,[data-action="sound"]'))return;
- if(data.sound&&ctx?.state!=='running')initSound()
+ if(!e.target.closest?.('.audio,[data-action="sound"]'))audio.unlock()
 }
-for(const t of ['pointerdown','touchend','keydown','click'])window.addEventListener(t,unlockSound,{capture:true,passive:true});
+for(const t of ['pointerdown','pointerup','touchend','keydown','click'])window.addEventListener(t,unlockSound,{capture:true,passive:true});
 for(const b of document.querySelectorAll('.audio'))b.onclick=toggleSound;
-initSound(false);audioUI();
+function resumeSound(){if(!document.hidden)initSound()}
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeSound()});
+window.addEventListener('online',resumeSound);
+resumeSound();
 const keys=new Set(),tick=1/180;
 function resetControl(){pointer=null;keys.clear();acc=0}
 function metrics(){
@@ -137,9 +100,9 @@ function close(){
 function help(){
  modalOpen('help','게임 방법',
   tip('sled','좌우로 받아치기','화면을 눌러 발사하고 좌우로 밀어 썰매를 움직여요.')+
-  tip('star','가운데 별에 맞히기','별로 받아치면 선물을 관통해요. 떨어지는 별은 눈덩이 2개를 더 줘요.')+
+  tip('star','가운데 별에 맞히기','별로 받아치면 선물을 관통해요. 별을 먹으면 눈덩이가 2개 늘어나요. 최대 4개까지 쓸 수 있어요.')+
   tip('bomb','폭탄으로 연쇄 폭발','선물을 연속으로 터뜨려요. 피버 때는 점수가 두 배예요.')+
-  tip('pet-bunny','펫과 함께하기','함께 선물을 터뜨리면 친밀도가 올라요. 스킬은 자동으로 쓰거나 펫 버튼을 눌러 쓸 수 있어요.')+
+  tip('pet-bunny','펫과 함께하기','선물을 터뜨리면 친밀도가 올라요. 스킬을 쓰면 잠시 후 다시 충전돼요. 펫 메뉴에서 자동 사용을 끌 수 있어요.')+
   tip('boss','3스테이지마다 보스 등장','눈사람을 물리치고 강화 효과를 골라요.')+
   '<p class="note">60초 러시에서 공을 모두 놓치면 3초 차감</p>'+
   '<p class="note desktop">방향키로 이동하고 스페이스로 발사해요. X로 펫 스킬을 쓸 수 있어요.</p>'+action('close','알겠어요',null,'cta'),true)
@@ -232,7 +195,8 @@ $('pauseBtn').onclick=pause;
 function skill(){
  if(!game||panel.open)return;
  if(!game.skillOpen){notice('Lv. '+game.pet.unlock+'에 '+game.pet.skill+' 해금');return}
- if(!game.usePet())notice(game.pet.skill+'　'+Math.floor(game.energy)+'%'+(game.auto?'　자동':''));
+ if(game.rest>0)notice(Math.ceil(game.rest)+'초 후 충전 시작');
+ else if(!game.usePet())notice(game.pet.skill+'　'+Math.floor(game.energy)+'%'+(game.auto?'　자동':''));
  field.focus({preventScroll:true});
 }
 $('petBtn').onclick=skill;
@@ -281,10 +245,11 @@ function event(type,e){
 function updateHUD(){
  const g=game;
  $('hint').hidden=g.phase!=='ready';
- const val=g.skillOpen?(g.energy>=100?'준비':Math.floor(g.energy)+'%'):'Lv. '+g.pet.unlock;
+ const val=!g.skillOpen?'Lv. '+g.pet.unlock:g.rest>0?Math.ceil(g.rest)+'초':g.energy>=100?'준비':Math.floor(g.energy)+'%';
  if(val!==skillKey){
   skillKey=val;$('skillCharge').textContent=val;
   $('petBtn').classList.toggle('ready',g.energy>=100);
+  $('petBtn').classList.toggle('resting',g.rest>0);
   $('petBtn').style.setProperty('--e',g.energy+'%');
   $('petBtn').setAttribute('aria-label',g.pet.name+' '+g.pet.skill+' '+val)
  }
@@ -337,7 +302,7 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
 window.addEventListener('blur',pause);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();music()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();music()}else resumeSound()});
 window.addEventListener('pagehide',updateRecord);
 function frame(now){
  const realTime=Math.max(0,(now-last)/1000),elapsed=Math.min(realTime,.095);last=now;

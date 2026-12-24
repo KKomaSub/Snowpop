@@ -172,3 +172,9 @@
  .resultXP{padding:11px}
 }
 #toast{position:fixed;z-index:8;top:12%;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;background:#46214eeb;border:1px solid #ffca88;border-radius:18px;padding:9px 13px;font-size:14px;pointer-events:none;word-break:keep-all}
+#petBtn.resting img{opacity:.65}
+#petBtn.resting #skillCharge{color:#ffdf89}
+@media (prefers-reduced-motion:no-preference){
+ .audio.waiting svg{animation:notePulse 1.8s ease-in-out infinite}
+ @keyframes notePulse{50%{transform:scale(1.12);filter:drop-shadow(0 0 4px #ffce62)}}
+}

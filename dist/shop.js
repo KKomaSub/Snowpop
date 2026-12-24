@@ -56,7 +56,7 @@ export function workshop(d,{open,persist,fx,refresh}){
    body='<p>'+v(s.rank)+'</p><p class="bonus">'+(s.full?'최대 단계에 도달했어요':'다음 단계　'+v(s.rank+1))+'</p>';
   }else{
    body='<p>'+describe(i.base)+'</p>';
-   let extra=pet?i.skill+'　'+i.detail:describe(i.extra);
+   let extra=pet?i.skill+'　'+i.detail+' (재충전 대기 '+i.rest+'초)':describe(i.extra);
    const active=lvl>=i.unlock;
    body+='<p class="'+(active?'bonus':'future')+'">'+(active?icon('checked'):icon('lock')+'Lv. '+i.unlock+' ')+extra+'</p>';
    if(alt&&s.locked)small='<p class="bonus">Lv. '+i.level+' 또는 '+alt+' 달성 시 지급</p>';

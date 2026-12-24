@@ -133,8 +133,8 @@ test('all upgrade prices, rank level gates, stat effects and hard caps',()=>{
   }
   const gear=loadout(profile(d)),g=game(d);
   near(g.pw,112*(1+gear.mods.width/100));
-  near(g.perfectArea,.235*(1+gear.mods.zone/100));
-  near(g.duration,5.2+gear.mods.fire);
+  near(g.perfectArea,.19*(1+gear.mods.zone/100));
+  near(g.duration,4+gear.mods.fire);
   near(g.gauge,gear.mods.fuel);
   g.charge(10); near(g.gauge,gear.mods.fuel+10*(1+gear.mods.charge/100));
   g.markHit(); near(g.chain,2.35+gear.mods.chain);
@@ -201,6 +201,9 @@ for(const p of pets)test(p.id+' skill unlock, bond charge, trigger, and effect',
   const start=g.shield;
   assert.ok(g.usePet());
   assert.equal(g.usePet(),false);
+  assert.equal(g.rest,p.rest);
+  g.gainPet(p.need);
+  assert.equal(g.energy,0);
   if(p.id==='bunny')assert.equal(g.balls.length,3);
   if(p.id==='cub')assert.equal(g.shield,start+1);
   if(p.id==='fox')assert.equal(g.fire,4);
@@ -228,7 +231,7 @@ for(const p of pets)test(p.id+' skill unlock, bond charge, trigger, and effect',
     const b=game(d);b.stage=3;b.build();b.serve();
     const hp=b.boss.hp;b.gainPet(p.need);assert.ok(b.usePet());
     assert.equal(hp-b.boss.hp,p.id==='owl'?2:3);
-    b.boss.hp=1;b.energy=100;assert.ok(b.usePet());
+    b.boss.hp=1;b.rest=0;b.energy=100;assert.ok(b.usePet());
     assert.equal(b.kills,1);assert.equal(b.cleared,1);assert.equal(b.phase,'clear');
   }
   const auto=game({...d,auto:true});
@@ -258,7 +261,7 @@ test('simulated arcade and rush with all pets at both screen heights',()=>{
       }
       g.tick(dt);
       if(j%450===0){settle(d,g,m);settle(d,g,m)}
-      assert.ok(g.lives>=0&&g.lives<=5&&g.balls.length<=7);
+      assert.ok(g.lives>=0&&g.lives<=5&&g.balls.length<=4);
       for(const b of g.balls)assert.ok(Number.isFinite(b.x+b.y+b.dx+b.dy));
     }
     if(mode==='rush'){
@@ -309,4 +312,49 @@ test('a pet reward marks the pet collection and is not paid again on reload',()=
   assert.equal(saved.freshPet,false);
   assert.equal(saved.coins,d.coins);
   assert.equal(saved.pets.filter(id=>id==='cat').length,1);
+});
+
+test('opening shot requires the player to move at both playfield heights',()=>{
+ for(const height of [508,816])for(const r of [.2,.8]){
+  const g=new SnowGame(height,'arcade',()=>{},()=>r);
+  g.serve();
+  assert.ok(Math.abs(g.balls[0].dx)>.08);
+  for(let i=0;i<180*30&&g.phase!=='over';i++)g.tick(dt);
+  assert.equal(g.cleared,0);
+  assert.equal(g.phase,'over');
+  assert.ok(g.broken>0)
+ }
+});
+
+test('stacked perks respect limits and holding a charged skill does not waste it',()=>{
+ const g=game(withPet(pets[0],26,{skin:'solstice',sleds:['solstice'],ranks:{width:5}}));
+ g.mods.broad=2;g.mods.split=2;g.serve();
+ g.catchItem({kind:'wide'});
+ assert.ok(g.pw<=169);
+ g.catchItem({kind:'star'});
+ assert.equal(g.balls.length,4);
+ for(let i=0;i<5;i++)g.catchItem({kind:'shield'});
+ assert.equal(g.shield,2);
+ g.gainPet(50);
+ assert.equal(g.usePet(),false);
+ assert.equal(g.energy,100);
+ g.balls.length=2;
+ assert.equal(g.usePet(),true);
+ assert.equal(g.balls.length,4);
+ assert.equal(g.rest,5);
+ g.rest=dt;
+ g.tick(dt);g.gainPet(1);
+ assert.ok(g.energy>0)
+});
+
+test('boss HP and speed rise with stage but stay bounded',()=>{
+ const g=game(profile());
+ const rows=[3,6,9,15,30,90].map(stage=>{
+  g.stage=stage;g.build();
+  return [g.boss.hp,g.boss.pace,g.speed,g.pw]
+ });
+ assert.equal(rows[0][0],9);
+ assert.equal(rows.at(-1)[0],24);
+ assert.ok(rows[0][1]<rows[1][1]&&rows[0][2]<rows[1][2]&&rows[0][3]>rows[1][3]);
+ assert.deepEqual(rows.at(-1),rows.at(-2))
 });
