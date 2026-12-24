@@ -1,9 +1,13 @@
 import {W,R,clamp} from './game.js';
-const names=['berry','pine','sky','plum','honey','bomb','boss','star','heart','sled','glacier','tree','aurora'];
+import {sleds,pets} from './growth.js';
+const names=['berry','pine','sky','plum','honey','bomb','boss','star','heart'];
+const sources=Object.fromEntries(names.map(n=>[n,'art/'+n+'.webp']));
+for(const s of sleds)sources['sled-'+s.id]=s.src;
+for(const p of pets)sources['pet-'+p.id]=p.src;
 const sprites={};
-export const preload=Promise.all(names.map(name=>new Promise(resolve=>{
+export const preload=Promise.all(Object.keys(sources).map(name=>new Promise(resolve=>{
  const i=new Image();sprites[name]=i;i.onload=resolve;i.onerror=resolve;
- i.src='art/'+name+(['sled','glacier','tree','aurora'].includes(name)?'.svg':'.webp')
+ i.src=sources[name]
 })));
 const paint=['#ff4151','#38eba1','#24e6ff','#dc85ff','#ffdf47','#ffad28','#bfeaff'];
 const TAU=Math.PI*2,rand=Math.random,reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -73,7 +77,7 @@ export function snowGlobe(canvas){
 export class Painter {
  constructor(canvas,game){
   this.el=canvas;this.c=canvas.getContext('2d');this.g=game;this.H=game.H;
-  this.particles=[];this.rings=[];this.labels=[];this.shake=0;this.flash=0;
+  this.beams=[];this.particles=[];this.rings=[];this.labels=[];this.shake=0;this.flash=0;
   this.notice=null;this.nextPop=0;this.comboPulse=0;
  }
  resize(width,height){
@@ -98,6 +102,11 @@ export class Painter {
  effect(type,e){
   let {x,y,c}=e;const g=this.g;
   switch(type){
+   case 'strike':
+    this.beams.push({x,y,px:g.px,t:0,color:e.fire?'#ff883a':'#5ef5ff'});break;
+   case 'pet':
+    this.spray(x,y,'#87ffc4',21,150);
+    this.text(e.label,W/2,g.py-100,'#b4ffea',21,.88);break;
    case 'next':this.shout(g.boss?'눈사람 보스!':'STAGE '+g.stage,'#fff1a6',1.14);break;
    case 'serve':this.spray(x,y,'#a8eeff',9,90);break;
    case 'wall':this.spray(x,y,'#ddfbff',4,70);break;
@@ -162,7 +171,7 @@ export class Painter {
    const col=kind==='star'?'#ffd62c':kind==='heart'?'#ff638a':kind==='wide'?'#72ffad':'#8adaff';
    const a=Math.sin(i.t*9)*1.5;
    disc(c,x,y,20+a,col+'4a');disc(c,x,y,16,'#193c88cc');c.lineWidth=1.5;c.strokeStyle=col;c.stroke();
-   if(kind==='wide')img(c,'sled',x,y,34,13);
+   if(kind==='wide')img(c,'sled-'+this.g.skin,x,y,34,13);
    else if(kind==='shield')label(c,'◆',x,y+1,22,'#86edff');
    else img(c,kind,x,y,27,26);
    twinkle(c,x-11,y-11,4+a,'#fff');
@@ -190,7 +199,16 @@ export class Painter {
   if(g.fire>0||g.wide>0){
    round(c,-g.pw*.525,-1,g.pw*1.05,21,10,g.fire>0?'#ffb91d75':'#49ffe575')
   }
-  img(c,g.skin||'sled',0,14,g.pw,28);c.restore();
+  img(c,'sled-'+g.skin,0,14,g.pw,28);c.restore();
+  if(g.shield>1)label(c,'×'+g.shield,23,g.py+46,15);
+  const petX=g.px-g.pw*.27+Math.sin(g.clock*2.3)*5,petY=g.py+40+Math.sin(g.clock*4)*1.8;
+  let size=35;
+  if(g.petFlash>0||g.energy>=100||g.collect>0){
+   size+=5+Math.sin(g.clock*9)*2;
+   disc(c,petX,petY,22,'#8ffadd82');
+   twinkle(c,petX+22,petY-8,7,'#fff689');twinkle(c,petX-19,petY-12,6,'#bafff3');
+  }
+  img(c,'pet-'+g.pet.id,petX,petY,size,size);
   if(g.phase==='ready'||g.phase==='serve'){
    const angle=g.launchAngle();
    for(let j=0;j<(g.phase==='ready'?5:8);j++){
@@ -202,6 +220,12 @@ export class Painter {
   for(const b of g.balls)this.projectile(c,b);
  }
  effects(c,dt){
+  for(let i=this.beams.length-1;i>=0;i--){
+   const b=this.beams[i];b.t+=dt;
+   if(b.t>.34){this.beams.splice(i,1);continue}
+   c.save();c.globalAlpha=1-b.t/.34;c.lineCap='round';c.lineWidth=8;c.strokeStyle=b.color;
+   c.beginPath();c.moveTo(b.px,this.g.py+5);c.lineTo(b.x,b.y);c.stroke();c.lineWidth=3;c.strokeStyle='white';c.stroke();c.restore()
+  }
   for(let j=this.rings.length-1;j>=0;j--){
    const p=this.rings[j];p.t+=dt;let a=p.t/p.life;
    if(a>=1){this.rings.splice(j,1);continue}

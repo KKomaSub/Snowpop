@@ -1,4 +1,5 @@
 // The playfield is 432 units wide. All timings, including the combo window, use seconds.
+import {loadout,profile} from './growth.js';
 export const W=432, R=10, clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const patterns=[
  ['...4...','..101..','.02020.','130!031','..1.1..'],
@@ -26,21 +27,65 @@ export const perks={
 };
 function shot(x,y,angle){return {x,y,dx:Math.sin(angle),dy:-Math.cos(angle),r:R,trail:[],pierce:0,last:null,lock:0,empty:0}}
 export class SnowGame {
- constructor(h,mode,emit,rand=Math.random) {
+ constructor(h,mode,emit,rand=Math.random,gear=loadout(profile())) {
   this.H=h;this.py=h-68;this.mode=mode;this.rush=mode==='rush';this.emit=emit;this.random=rand;
   this.time=60;this.score=0;this.stage=1;this.lives=3;this.gauge=0;this.fire=0;this.combo=0;this.chain=0;
   this.longest=0;this.broken=0;this.kills=0;this.perfects=0;this.clock=0;
   this.mods=Object.fromEntries(Object.keys(perks).map(k=>[k,0]));
+  this.cleared=0;this.petCoins=0;this.energy=0;this.petFlash=0;this.collect=0;
+  this.equip(gear);
+  this.gauge=this.permanent.fuel;
   this.build(true);
  }
- get pw(){return Math.min(180,(this.rush?118:Math.max(78,112-3*Math.max(0,this.stage-2)))* (1+.18*this.mods.broad)*(this.wide>0?1.38:1))}
+ equip(gear){
+  this.skin=gear.skin;this.pet=gear.pet;this.auto=gear.auto;this.permanent=gear.mods;
+  this.level=gear.level;this.bond=gear.bond;
+ }
+ get skillOpen(){return this.level>=this.pet.unlock}
+ gainPet(n){
+  if(this.skillOpen)this.energy=Math.min(100,this.energy+n*(100+this.permanent.friend+(this.bond-1)*10)/this.pet.need);
+  if(this.energy>99.99999999)this.energy=100;
+ }
+ usePet(){
+  if(!this.skillOpen||this.energy<100||this.phase!=='live'||!this.balls.length)return false;
+  const id=this.pet.id;
+  if((id==='bunny'&&this.balls.length>=7)||(id==='cub'&&this.shield>=3))return false;
+  this.energy=0;this.petFlash=1.15;
+  let label=this.pet.skill;
+  if(id==='bunny'){
+   for(const a of [-.36,.36])if(this.balls.length<7)this.balls.push(shot(this.px,this.py-R-2,a+this.aim(this.px)*.5));
+  }else if(id==='cub')this.shield++;
+  else if(id==='fox')this.fire+=4;
+  else if(id==='deer')this.wide+=15;
+  else if(id==='cat'){this.add(2000);this.petCoins+=15;}
+  else if(id==='seal')this.collect+=14;
+  else if(id==='panda'){
+   if(this.rush||this.lives>=5){this.shield++;label='대나무 방패'}
+   else{this.lives++;label='하트 +1'}
+  }else if(id==='owl'||id==='wyrm'){
+   const n=this.boss?(id==='owl'?2:3):(id==='owl'?3:6);
+   const boss=this.boss;
+   const targets=boss?Array(n).fill(boss):this.boxes.slice().sort((a,b)=>b.y-a.y).slice(0,n);
+   for(const obj of targets){
+    if(obj.hp<=0)continue;
+    this.emit('strike',{x:obj.x,y:obj.y,fire:id==='wyrm'});
+    this.damage(obj)
+   }
+  }
+  this.emit('pet',{x:this.px,y:this.py,label});
+  if((!this.rush&&this.stage%3===0&&!this.boss)||!this.targets)this.win();
+  return true;
+ }
+ get pw(){return Math.min(207,(this.rush?118:Math.max(78,112-3*Math.max(0,this.stage-2)))* (1+.18*this.mods.broad+this.permanent.width/100)*(this.wide>0?1.38:1))}
  get speed(){return (this.H*.55+149)*Math.min(1.39,1+(this.stage-1)*.043+(this.rush?.09:0)+Math.min(this.age*.002,.14))}
- get duration(){return 5.2+this.mods.fever*2}
- get perfectArea(){return .235+.11*this.mods.star}
+ get duration(){return 5.2+this.mods.fever*2+this.permanent.fire}
+ get perfectArea(){return .235*(1+this.permanent.zone/100)+.11*this.mods.star}
  get targets(){return this.boxes.length+(this.boss?1:0)}
  build(first=false){
   const lvl=this.stage; this.age=0;this.balls=[];this.boxes=[];this.items=[];this.boss=null;
-  this.wide=0;this.shield=(!this.rush&&lvl===1)?1:0;this.combo=0;this.chain=0;this.px=this.goal=W/2;this.fire=0;this.kick=0;this.tilt=(lvl%2?1:-1)*(.21+this.random()*.11);
+  this.wide=0;this.collect=0;this.firstServe=true;
+  this.shield=first?(this.rush?0:1)+this.permanent.armor:(this.permanent.first&&lvl%this.permanent.first===0?1:0);
+  this.combo=0;this.chain=0;this.px=this.goal=W/2;this.fire=0;this.kick=0;this.tilt=(lvl%2?1:-1)*(.21+this.random()*.11);
   this.phase=first?'ready':'serve';this.delay=first?0:1.15;this.hits=0;
   const isBoss=!this.rush && lvl%3===0;
   const layout=isBoss?['1.....1','0.....0','3.....3','.2.!.2.','..121..']:
@@ -75,18 +120,20 @@ export class SnowGame {
   this.phase='live';this.delay=0;
   let a=this.launchAngle();
   this.balls.push(shot(this.px,this.py-R-1,a));
-  for(let i=0;i<this.mods.split;i++)this.balls.push(shot(this.px,this.py-R-1,a+(i===0?.39:-.39)));
+  const extra=this.mods.split+(this.firstServe?this.permanent.twin:0);
+  this.firstServe=false;
+  for(const tilt of [.39,-.39,.76].slice(0,extra))this.balls.push(shot(this.px,this.py-R-1,clamp(a+tilt,-1.1,1.1)));
   this.emit('serve',{x:this.px,y:this.py});
  }
- add(points){const n=Math.round(points*(1+this.mods.rich*.25));this.score+=n;return n}
+ add(points){const n=Math.round(points*(1+this.mods.rich*.25+this.permanent.points/100));this.score+=n;return n}
  charge(n){
   if(this.fire>0)return;
-  this.gauge+=n;
+  this.gauge+=n*(1+this.permanent.charge/100);
   if(this.gauge>=100){this.gauge=0;this.fire=this.duration;this.emit('fever',{});}
  }
  markHit(){
   this.combo=this.chain>0?this.combo+1:1;
-  this.chain=2.35;this.longest=Math.max(this.combo,this.longest);
+  this.chain=2.35+this.permanent.chain;this.longest=Math.max(this.combo,this.longest);
  }
  damage(box,explosion=false){
   if(box.hp<=0)return;
@@ -94,8 +141,8 @@ export class SnowGame {
   box.hp--;box.flash=.145;
   const at={x:box.x,y:box.y,c:box.c};
   if(box.hp>0&&!boss){this.emit('ice',at);this.charge(4);return;}
-  this.markHit();this.charge(boss?14:explosion?5:7);
-  const pts=this.add((boss?250:100)*(1+.1*Math.min(20,this.combo-1))*(this.fire>0?2:1));
+  this.gainPet(boss?2:1);this.markHit();this.charge(boss?14:explosion?5:7);
+  const pts=this.add((boss?250*(1+this.permanent.slay/100):100)*(1+.1*Math.min(20,this.combo-1))*(this.fire>0?2:1));
   this.emit(boss?'bossHit':box.c===5?'burst':'pop',{...at,pts,combo:this.combo});
   if(boss){
    if(!box.hp){this.kills++;this.boss=null;this.emit('defeat',at);this.add(2000);}
@@ -106,7 +153,7 @@ export class SnowGame {
   if((this.hits===2&&(this.stage<5||this.rush)) || this.hits%10===0)this.drop(box,'star');
   else if(this.hits%7===0)this.drop(box,(!this.rush&&this.lives<3&&this.hits===14)?'heart':this.shield===0&&this.random()<.5?'shield':'wide');
   if(box.c===5){
-   const radius=84;
+   const radius=84*(1+this.permanent.blast/100);
    for(const other of this.boxes.slice()){
     if(Math.hypot(other.x-box.x,other.y-box.y)<radius)this.damage(other,true);
    }
@@ -125,8 +172,8 @@ export class SnowGame {
    }
    if(n===0){this.add(500);label='+500'}else label='눈덩이 +'+n;
   }else if(it.kind==='heart'){this.lives=Math.min(5,this.lives+1);label='하트 +1'}
-  else if(it.kind==='shield'){this.shield=1;label='얼음 방패'}
-  else {this.wide=10;label='와이드 썰매'}
+  else if(it.kind==='shield'){this.shield++;label='얼음 방패'}
+  else {this.wide=Math.max(10,this.wide);label='와이드 썰매'}
   this.emit('catch',{...it,label});
  }
  bounce(ball){
@@ -139,7 +186,7 @@ export class SnowGame {
   }
   ball.dx=Math.sin(a);ball.dy=-Math.cos(a);ball.y=this.py-R-.4;
   if(perfect){
-   this.perfects++;this.add(75);this.charge(12);ball.pierce=2;
+   this.perfects++;this.add(75+this.permanent.bounce);this.charge(12);ball.pierce=2+this.permanent.pierce;this.gainPet(1)
   }else this.charge(2);
   this.kick=.16;this.emit('bounce',{x:ball.x,y:this.py,perfect});
  }
@@ -180,14 +227,14 @@ export class SnowGame {
   if(b.y<=R && b.dy<0){b.dy*=-1;b.y=R;this.emit('wall',{x:b.x,y:b.y});}
   if(b.dy>0 && b.y>=this.py-R && b.y<this.py+10 && Math.abs(b.x-this.px)<=this.pw/2+R*.7)this.bounce(b);
   if(this.shield&&b.y>=this.py+36&&b.dy>0){
-   this.shield=0;b.dy=-Math.abs(b.dy);b.y=this.py+35;
+   this.shield--;b.dy=-Math.abs(b.dy);b.y=this.py+35;
    this.emit('save',{x:b.x,y:b.y});
   }
   if(this.boss)this.hitTest(b,this.boss);
   for(const box of this.boxes)if(this.hitTest(b,box))break;
  }
  win(){
-  this.phase='clear';this.delay=1.32;
+  this.cleared++;this.phase='clear';this.delay=this.rush?.84:1.32;
   this.items=[];this.balls=[];this.fire=0;
   const bonus=this.add(500*this.stage);this.emit('clear',{bonus});
  }
@@ -227,6 +274,9 @@ export class SnowGame {
    return;
   }
   this.age+=dt;
+  this.petFlash=Math.max(0,this.petFlash-dt);this.collect=Math.max(0,this.collect-dt);
+  if(this.auto&&this.energy>=100&&this.petFlash<=0)this.usePet();
+  if(this.phase!=='live')return;
   this.wide=Math.max(0,this.wide-dt);this.fire=Math.max(0,this.fire-dt);
   this.chain-=dt;if(this.chain<=0)this.combo=0;
   if(this.boss){
@@ -241,7 +291,8 @@ export class SnowGame {
   }
   for(let i=this.items.length-1;i>=0;i--){
    const it=this.items[i];it.t+=dt;it.y+=dt*(.29*this.H+45);
-   if(it.y>=this.py-13&&it.y<=this.py+17&&Math.abs(it.x-this.px)<this.pw/2+11){
+   if(this.collect>0)it.x+=(this.px-it.x)*Math.min(1,dt*12);
+   if(it.y>=this.py-13&&it.y<=this.py+17&&(this.collect>0||Math.abs(it.x-this.px)<this.pw/2+11+this.permanent.magnet)){
     this.items.splice(i,1);this.catchItem(it);
    }else if(it.y>this.H+15)this.items.splice(i,1);
   }
@@ -252,6 +303,7 @@ export class SnowGame {
   }
   if(this.balls.length===0){
    this.fire=0;this.combo=0;this.chain=0;this.items=[];
+   if(this.permanent.recover)this.gauge=Math.min(99,this.gauge+this.permanent.recover);
    if(!this.rush)this.lives--;else this.time=Math.max(0,this.time-3);
    this.phase='lost';this.delay=.86;this.emit('lost',{});
   }
