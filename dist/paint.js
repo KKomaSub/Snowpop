@@ -186,6 +186,34 @@ export class Painter {
   c.globalAlpha=1;const size=hot?52:46;
   c.drawImage(hot?hotball:iceball,b.x-size/2,b.y-size/2,size,size);
  }
+ guide(c){
+  const g=this.g,manual=g.manualAngle!==null,angles=g.launchAngles();
+  const y0=g.launchY;
+  c.save();
+  for(const [index,a] of angles.entries()){
+   const primary=index===0,dx=Math.sin(a),dy=-Math.cos(a);
+   const length=manual?(primary?g.H*1.5:126):g.phase==='ready'?Math.min(116,g.H*.14):94;
+   const color=primary?'#ffed83':'#81f6ff';
+   // Stop at the first present, allowing a single bank off either side.
+   for(let d=19+(reduce?0:(g.clock*30)%13);d<length;d+=13){
+    let x=g.px+d*dx,y=y0+d*dy;
+    if(x<R)x=2*R-x;
+    else if(x>W-R)x=2*(W-R)-x;
+    if(y<R||x<R||x>W-R)break;
+    if(g.boss&&Math.hypot(x-g.boss.x,y-g.boss.y)<g.boss.r+R)break;
+    if(g.boxes.some(b=>Math.abs(x-b.x)<b.w/2+R&&Math.abs(y-b.y)<b.h/2+R))break;
+    const r=primary?3.3:2.3;
+    disc(c,x,y,r+2,'#0d418590');disc(c,x,y,r,primary&&d<110?'#fff':color)
+   }
+  }
+  if(manual){
+   const a=angles[0],degrees=Math.round(a*180/Math.PI);
+   const x=clamp(g.px+(a>0?-58:58),35,W-35);
+   round(c,x-30,y0-52,60,30,15,'#08215acc');
+   label(c,(degrees>0?'+':'')+degrees+'°',x,y0-36,18,'#ffef8d');
+  }
+  c.restore()
+ }
  player(c){
   const g=this.g;
   if(g.shield){
@@ -209,13 +237,9 @@ export class Painter {
    twinkle(c,petX+22,petY-8,7,'#fff689');twinkle(c,petX-19,petY-12,6,'#bafff3');
   }
   img(c,'pet-'+g.pet.id,petX,petY,size,size);
-  if(g.phase==='ready'||g.phase==='serve'){
-   const angle=g.launchAngle();
-   for(let j=0;j<(g.phase==='ready'?5:8);j++){
-    let d=18+((j*13+g.clock*30)%(g.phase==='ready'?65:104));
-    c.globalAlpha=1-d/135;disc(c,g.px+Math.sin(angle)*d,g.py-R-2-Math.cos(angle)*d,3,'#fff');
-   }
-   c.globalAlpha=1;this.projectile(c,{x:g.px,y:g.py-R-1,pierce:0,trail:[]},false)
+  if(g.canAim){
+   this.guide(c);
+   this.projectile(c,{x:g.px,y:g.launchY,pierce:0,trail:[]})
   }
   for(const b of g.balls)this.projectile(c,b);
  }

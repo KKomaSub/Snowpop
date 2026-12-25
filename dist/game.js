@@ -1,7 +1,7 @@
 // The playfield is 432 units wide. All timings, including the combo window, use seconds.
 import {loadout,profile} from './growth.js';
 export const W=432, R=10, clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-const BALL_LIMIT=4, SHIELD_LIMIT=2;
+const BALL_LIMIT=4, SHIELD_LIMIT=2, MAX_AIM=Math.PI/3;
 const patterns=[
  ['...4...','..101..','.02020.','130!031','..1.1..'],
  ['.3.4.3.','0.121.0','10!2!01','.10201.','..131..','...4...'],
@@ -88,7 +88,7 @@ export class SnowGame {
  get targets(){return this.boxes.length+(this.boss?1:0)}
  build(first=false){
   const lvl=this.stage; this.age=0;this.balls=[];this.boxes=[];this.items=[];this.boss=null;
-  this.wide=0;this.collect=0;this.firstServe=true;
+  this.wide=0;this.collect=0;this.firstServe=true;this.manualAngle=null;
   this.shield=first?(this.rush?0:1)+this.permanent.armor:(this.permanent.first&&lvl%this.permanent.first===0?1:0);
   this.combo=0;this.chain=0;this.px=this.goal=W/2;this.fire=0;this.kick=0;this.tilt=(this.random()<.5?1:-1)*(.21+this.random()*.11);
   this.phase=first?'ready':'serve';this.delay=first?0:1.15;this.hits=0;
@@ -119,7 +119,13 @@ export class SnowGame {
   if(hard&&this.boss)tx=W/2+Math.sin(this.boss.angle+this.boss.pace*(this.py-this.boss.y-48)/(this.speed*1.12))*73;
   return clamp(Math.atan2(tx-x,this.py-R-ty),-1.09,1.09);
  }
+ get canAim(){return this.phase==='ready'||this.phase==='serve'}
+ get launchY(){return this.py-R-1}
+ setLaunchAngle(angle){
+  if(this.canAim&&Number.isFinite(angle))this.manualAngle=clamp(angle,-MAX_AIM,MAX_AIM)
+ }
  launchAngle(){
+  if(this.manualAngle!==null)return this.manualAngle;
   // Avoid a straight serve into the opening bomb and a vertical return loop.
   if(this.stage===1&&!this.rush&&this.firstServe){
    const side=this.boxes.at(-1);
@@ -129,14 +135,21 @@ export class SnowGame {
   const a=this.aim();
   return Math.abs(a)<.13?this.tilt:a
  }
+ launchAngles(){
+  const a=this.launchAngle(),angles=[a];
+  const extra=Math.min(BALL_LIMIT-1,this.mods.split+(this.firstServe?this.permanent.twin:0));
+  // Fan extra snowballs back into the field instead of stacking them at the angle limit.
+  for(const tilt of [.39,-.39,.76,-.76,1.13,-1.13]){
+   if(angles.length>extra)break;
+   if(Math.abs(a+tilt)<=1.1)angles.push(a+tilt);
+  }
+  return angles
+ }
  serve(){
-  if(this.phase!=='ready'&&this.phase!=='serve')return;
-  this.phase='live';this.delay=0;
-  let a=this.launchAngle();
-  this.balls.push(shot(this.px,this.py-R-1,a));
-  const extra=this.mods.split+(this.firstServe?this.permanent.twin:0);
+  if(!this.canAim)return;
+  for(const a of this.launchAngles())this.balls.push(shot(this.px,this.launchY,a));
+  this.phase='live';this.delay=0;this.manualAngle=null;
   this.firstServe=false;this.tilt=-this.tilt;
-  for(const tilt of [.39,-.39,.76].slice(0,extra))this.balls.push(shot(this.px,this.py-R-1,clamp(a+tilt,-1.1,1.1)));
   this.emit('serve',{x:this.px,y:this.py});
  }
  add(points){const n=Math.round(points*(1+this.mods.rich*.25+this.permanent.points/100));this.score+=n;return n}
@@ -275,6 +288,7 @@ export class SnowGame {
   if(this.phase==='ready')return;
   if(this.rush){this.time=Math.max(0,this.time-dt);if(this.time<=0){this.end();return}}
   if(this.phase!=='live'){
+   if(this.phase==='serve'&&this.manualAngle!==null)return;
    this.delay-=dt;
    if(this.delay>0)return;
    if(this.phase==='clear'){
@@ -321,7 +335,7 @@ export class SnowGame {
    this.fire=0;this.combo=0;this.chain=0;this.items=[];
    if(this.permanent.recover)this.gauge=Math.min(99,this.gauge+this.permanent.recover);
    if(!this.rush)this.lives--;else this.time=Math.max(0,this.time-3);
-   this.phase='lost';this.delay=.86;this.emit('lost',{});
+   this.phase=this.rush||this.lives>0?'serve':'lost';this.delay=.86;this.emit('lost',{});
   }
  }
 }

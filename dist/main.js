@@ -6,7 +6,7 @@ import {resultsHTML,roundRewards} from './results.js';
 import {workshop,levelPanel} from './shop.js';
 const $=id=>document.getElementById(id);
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
-const pic=name=>'<img src="art/'+name+(name==='sled'?'.svg':'.webp')+'" alt="">';
+const pic=name=>'<img src="art/'+(name==='sled'?data.skin+'.svg':name+'.webp')+'" alt="">';
 const main=$('home'),play=$('playfield'),field=$('field'),hud=$('hud'),panel=$('panel'),sheet=$('sheet');
 const snow=snowGlobe($('snow'));
 let data,storageOK=true;
@@ -66,7 +66,12 @@ window.addEventListener('focus',resumeSound);
 window.addEventListener('online',resumeSound);
 resumeSound();
 const keys=new Set(),tick=1/180;
-function resetControl(){pointer=null;keys.clear();acc=0}
+let gesture=null;
+function cancelAim(){
+ if(gesture&&game?.canAim)game.manualAngle=gesture.prior;
+ gesture=null
+}
+function resetControl(){cancelAim();pointer=null;keys.clear();acc=0}
 function metrics(){
  const a=play.clientWidth,b=Math.max(120,play.clientHeight-hud.offsetHeight);
  const w=Math.min(a,b*.85);
@@ -102,13 +107,13 @@ function close(){
 }
 function help(){
  modalOpen('help','게임 방법',
-  tip('sled','좌우로 받아치기','화면을 눌러 발사하고 좌우로 밀어 썰매를 움직여요.')+
+  tip('sled','조준하고 받아치기','누른 채로 방향을 정하고 손을 떼면 발사돼요. 발사 후에는 좌우로 밀어 썰매를 움직여요.')+
   tip('star','가운데 별에 맞히기','별로 받아치면 선물을 관통해요. 별을 먹으면 눈덩이가 2개 늘어나요. 최대 4개까지 쓸 수 있어요.')+
   tip('bomb','폭탄으로 연쇄 폭발','선물을 연속으로 터뜨려요. 피버 때는 점수가 두 배예요.')+
-  tip('pet-bunny','펫과 함께하기','선물을 터뜨리면 친밀도가 올라요. 스킬을 쓰면 잠시 후 다시 충전돼요. 펫 메뉴에서 자동 사용을 끌 수 있어요.')+
+  tip('pet-'+data.pet,'펫과 함께하기','선물을 터뜨리면 친밀도가 올라요. 스킬을 쓰면 잠시 후 다시 충전돼요. 펫 메뉴에서 자동 사용을 끌 수 있어요.')+
   tip('boss','3스테이지마다 보스 등장','눈사람을 물리치고 강화 효과를 골라요.')+
   '<p class="note">60초 러시에서 공을 모두 놓치면 3초 차감</p>'+
-  '<p class="note desktop">방향키로 이동하고 스페이스로 발사해요. X로 펫 스킬을 쓸 수 있어요.</p>'+action('close','알겠어요',null,'cta'),true)
+  '<p class="note desktop">방향키로 조준하고 스페이스로 발사해요. 발사 후엔 방향키로 이동하고 X로 펫 스킬을 써요.</p>'+action('close','알겠어요',null,'cta'),true)
 }
 let fromWorkshop=false;
 function levels(){
@@ -217,7 +222,7 @@ function event(type,e){
  switch(type){
  case 'pet':fx('reward',.54,1.2);vibrate(20);break;
  case 'strike':fx('boom',.33,1.24);break;
- case 'serve':fx('swish',.43,1.2);break;
+ case 'serve':gesture=null;keys.clear();fx('swish',.43,1.2);break;
  case 'bounce':fx('bounce',e.perfect?.58:.4,e.perfect?1.26:1);if(e.perfect)vibrate(14);break;
  case 'pop':case 'ice':fx('pop',.5,Math.min(1.65,.89+(e.combo||1)*.036),.038);break;
  case 'bossHit':fx('boom',.55,1.38);vibrate(18);break;
@@ -225,15 +230,16 @@ function event(type,e){
  case 'clear':updateRecord();fx('reward',.73);break;
  case 'catch':case 'fever':fx('reward',.73);break;
  case 'save':fx('pop',.77,.75);break;
- case 'lost':fx('fall',.52);vibrate(40);break;
- case 'next':updateRecord();break;
+ case 'lost':keys.clear();fx('fall',.52);vibrate(40);break;
+ case 'next':keys.clear();updateRecord();break;
  case 'upgrade':upgrade();break;
  case 'over':finish();break;
  }
 }
 function updateHUD(){
  const g=game;
- $('hint').hidden=g.phase!=='ready';
+ $('hint').hidden=g.phase!=='ready'||g.manualAngle!==null;
+ field.classList.toggle('aimable',g.canAim);
  const val=!g.skillOpen?'Lv. '+g.pet.unlock:g.rest>0?Math.ceil(g.rest)+'초':g.energy>=100?'준비':Math.floor(g.energy)+'%';
  if(val!==skillKey){
   skillKey=val;$('skillCharge').textContent=val;
@@ -260,19 +266,35 @@ function updateHUD(){
  $('bar').style.transform='scaleX('+(g.fire>0?g.fire/g.duration:g.gauge/100)+')';
 }
 function boardX(e){const r=field.getBoundingClientRect();return (e.clientX-r.left)*W/r.width}
+function aimPointer(e){
+ const r=field.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*game.H/r.height;
+ // A drag on the sled works like a dial. Above it, point directly at a target.
+ if(!gesture)gesture={prior:game.manualAngle,angle:game.launchAngle(),x,low:y>game.launchY-32};
+ const dy=game.launchY-y;
+ if(dy>55)gesture.low=false;
+ game.setLaunchAngle(gesture.low?gesture.angle+(x-gesture.x)*Math.PI/W:Math.atan2(x-game.px,Math.max(32,dy)));
+}
 play.addEventListener('pointerdown',e=>{
  if(!game||panel.open||e.target.closest('button')||pointer!==null||!e.isPrimary||e.button!==0)return;
  e.preventDefault();initSound();pointer=e.pointerId;
  try{play.setPointerCapture(pointer)}catch{}
- if(game.phase==='ready'||game.phase==='serve'){game.serve();}
+ if(game.canAim){keys.clear();aimPointer(e)}
  else{game.move(boardX(e));}
 });
 play.addEventListener('pointermove',e=>{
  if(!game||panel.open||e.target.closest('button'))return;
  if(pointer!==e.pointerId && (e.pointerType!=='mouse'||game.phase!=='live'))return;
- game.move(boardX(e));
+ if(gesture&&pointer===e.pointerId)aimPointer(e);
+ else if(!game.canAim)game.move(boardX(e));
 });
-function endTouch(e){if(e.pointerId===pointer){pointer=null;}}
+function endTouch(e){
+ if(e.pointerId!==pointer)return;
+ pointer=null;
+ if(!gesture)return;
+ if(e.type==='pointerup'&&game?.canAim&&!panel.open){
+  aimPointer(e);gesture=null;game.serve()
+ }else cancelAim()
+}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])play.addEventListener(event,endTouch);
 window.addEventListener('keydown',e=>{
  if(panel.open)return;
@@ -285,8 +307,15 @@ window.addEventListener('keydown',e=>{
  if(e.code==='KeyP'||e.code==='Escape'){e.preventDefault();pause();return}
  if(e.target.tagName==='BUTTON'&&['Space','Enter'].includes(e.code))return;
  if(['ArrowLeft','ArrowRight','KeyA','KeyD','Space','Enter'].includes(e.code)){
-  e.preventDefault();keys.add(e.code);
-  if(!e.repeat&&(e.code==='Space'||e.code==='Enter')){initSound();game.serve()}
+  e.preventDefault();
+  if(gesture||e.repeat)return;
+  if(e.code==='Space'||e.code==='Enter'){initSound();game.serve();return}
+  keys.add(e.code);
+  if(game.canAim){
+   field.focus({preventScroll:true});
+   const dir=e.code==='ArrowLeft'||e.code==='KeyA'?-1:1;
+   game.setLaunchAngle(game.launchAngle()+dir*Math.PI/180)
+  }
  }
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -299,9 +328,11 @@ function frame(now){
  if(game&&!panel.open){
   if(game.rush&&game.phase!=='ready'&&realTime>elapsed)game.time=Math.max(0,game.time-realTime+elapsed);
   acc+=elapsed;
-  const dir=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);
   while(acc>=tick&&!panel.open){
-   if(dir)game.move(game.px+tick*515*dir);
+   // A loss or a new stage can clear held keys partway through this frame.
+   const dir=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);
+   if(dir&&game.canAim)game.setLaunchAngle(game.launchAngle()+tick*dir*1.3);
+   else if(dir)game.move(game.px+tick*515*dir);
    acc-=tick;game.tick(tick);
   }
   if(game.clock-saveClock>=1.5&&(game.broken!==marks.broken||game.kills!==(marks.boss||0)||game.perfects!==(marks.perfects||0))){

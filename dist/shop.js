@@ -4,6 +4,25 @@ const $=id=>document.getElementById(id);
 const icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
 export const gold=n=>'<span class="money"><i class="coin"></i>'+fmt(n)+'</span>';
 const labels={upgrades:'업그레이드',sleds:'썰매 상점',pets:'펫'};
+const equipment=['sleds','pets'];
+const equipped=(d,kind)=>kind==='sleds'?d.skin:d.pet;
+export function ownedItems(d,kind){
+ const current=equipped(d,kind);
+ return catalog[kind].filter(i=>d[kind].includes(i.id))
+  .sort((a,b)=>Number(b.id===current)-Number(a.id===current));
+}
+export function loadoutHTML(d,kind){
+ return equipment.map(key=>{
+  const items=ownedItems(d,key),item=items[0],label=key==='sleds'?'내 썰매':'내 펫';
+  return '<button class="gearPick '+key+'" data-action="owned-'+key+'" aria-controls="inventory" aria-expanded="'+(kind===key)+'">'+
+   '<img src="'+item.src+'" alt=""><span><small>'+label+' '+items.length+'</small><b>'+item.name+'</b></span><i></i></button>'
+ }).join('')
+}
+export function upgradeArt(d,item){
+ if(item.id==='width')return catalog.sleds.find(s=>s.id===d.skin).src;
+ if(item.id==='friend')return catalog.pets.find(p=>p.id===d.pet).src;
+ return item.src
+}
 function remaining(item){
  if(item.id==='glacier')return '선물 50개';
  if(item.id==='tree')return '보스 1회 격파';
@@ -22,29 +41,33 @@ export function levelPanel(d){
  return html+'</div>';
 }
 export function workshop(d,{open,persist,fx,refresh}){
- let kind='upgrades',id='width',notifyTimer=0;
+ let tab='upgrades',kind=tab,id='width',notifyTimer=0;
  const selectDefault=()=>kind==='pets'?d.pet:kind==='sleds'?d.skin:catalog.upgrades.find(i=>status(d,kind,i).can)?.id||'width';
- function show(tab,selected=null){
-  kind=tab;id=selected||selectDefault();
+ function show(page,selected=null,section=page){
+  tab=page;kind=section;id=selected||selectDefault();
   const flag=kind==='pets'?'freshPet':kind==='sleds'?'fresh':null;
   if(flag&&d[flag]){d[flag]=false;persist();refresh()}
-  const tabs=Object.keys(labels).map(t=>'<button aria-pressed="'+(t===kind)+'" data-action="tab-'+t+'">'+labels[t]+'</button>').join('');
-  open('shop',labels[kind],'<div id="wallet"></div><div class="tabs">'+tabs+'</div><div id="inventory" class="'+kind+'" tabindex="0"></div><div id="detail"></div><div id="receipt" role="status" hidden></div>',true);
+  const tabs=Object.keys(labels).map(t=>'<button aria-pressed="'+(t===tab)+'" data-action="tab-'+t+'">'+labels[t]+'</button>').join('');
+  const gear=tab==='upgrades'?'<div id="loadout"></div>':'';
+  open('shop',labels[tab],'<div id="wallet"></div><div class="tabs">'+tabs+'</div>'+gear+'<div id="inventory" class="'+kind+'" tabindex="0"></div><div id="detail"></div><div id="receipt" role="status" hidden></div>',true);
   render();
   const item=document.querySelector('#inventory .picked');
   if(item&&item.offsetTop+item.offsetHeight>$('inventory').clientHeight)$('inventory').scrollTop=item.offsetTop-6;
  }
  function render(){
-  const lvl=progress(d).level,up=kind==='upgrades';
+  const lvl=progress(d).level,up=kind==='upgrades',collection=tab==='upgrades'&&!up;
+  if(tab==='upgrades')$('loadout').innerHTML=loadoutHTML(d,kind);
   $('wallet').innerHTML='<button data-action="levels">Lv. '+lvl+'<span>레벨 보상</span></button>'+gold(d.coins);
   const grid=$('inventory'),y=grid.scrollTop;
-  grid.innerHTML=catalog[kind].map(i=>{
+  const items=collection?ownedItems(d,kind):catalog[kind];
+  grid.innerHTML=items.map(i=>{
    const s=status(d,kind,i);
    let tag=s.selected?icon('checked')+'장착 중':s.owned?'보유':s.full?'최대 강화':s.locked?icon('lock')+'Lv. '+s.needed:gold(s.cost);
    let pips=up?'<i class="dots">'+Array.from({length:i.max},(_,j)=>'<i class="'+(j<s.rank?'lit':'')+'"></i>').join('')+'</i>':'';
-   return '<button class="tile '+(id===i.id?'picked ':'')+(s.locked&&!s.full?'locked ':'')+(s.selected?'equipped':'')+'" data-action="view-'+i.id+'" aria-pressed="'+(id===i.id)+'"><span class="sample"><img src="'+i.src+'" alt=""></span><b>'+i.name+'</b>'+pips+'<small>'+tag+'</small></button>'
+   const src=up?upgradeArt(d,i):i.src;
+   return '<button class="tile '+(id===i.id?'picked ':'')+(s.locked&&!s.full?'locked ':'')+(s.selected?'equipped':'')+'" data-action="view-'+i.id+'" aria-pressed="'+(id===i.id)+'"><span class="sample"><img src="'+src+'" alt=""></span><b>'+i.name+'</b>'+pips+'<small>'+tag+'</small></button>'
   }).join('');
-  grid.scrollTop=y;
+  grid.scrollTop=collection?0:y;
   detail();
  }
  function detail(){
@@ -78,6 +101,11 @@ export function workshop(d,{open,persist,fx,refresh}){
  }
  function handle(key){
   if(key.startsWith('tab-')){show(key.slice(4));return}
+  if(key.startsWith('owned-')){
+   const section=key.slice(6);
+   if(equipment.includes(section))show('upgrades',null,kind===section?'upgrades':section);
+   return
+  }
   if(key.startsWith('view-')){
    id=key.slice(5);
    for(const b of $('inventory').querySelectorAll('.tile')){
@@ -98,5 +126,5 @@ export function workshop(d,{open,persist,fx,refresh}){
    if(!buy.disabled){buy.disabled=true;setTimeout(()=>{if(buy.isConnected)buy.disabled=false},360)}
   }
  }
- return {show,handle,back:()=>show(kind,id)}
+ return {show,handle,back:()=>show(tab,id,kind)}
 }

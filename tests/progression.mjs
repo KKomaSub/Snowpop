@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
 import {unlocks} from "../dist/results.js";
 import {SnowGame} from '../dist/game.js';
+import {ownedItems,loadoutHTML,upgradeArt} from '../dist/shop.js';
 import {
   profile, progress, reward, acquire, status, loadout, settle, startMeter, bond,
   sleds, pets, upgrades, catalog, describe, bondSteps
@@ -107,6 +108,24 @@ test('shop, equipment, prices and mastery for all 24 sleds and 9 pets',()=>{
       }
     }
   }
+});
+
+test('upgrades show the equipped pair and only owned items, including gifts and purchases',()=>{
+  const d=user(7);
+  assert.ok(acquire(d,'sleds','mint'));
+  assert.ok(acquire(d,'pets','fox'));
+  const saved=profile(JSON.parse(JSON.stringify(d)));
+  assert.deepEqual(ownedItems(saved,'sleds').map(s=>s.id),['mint','sled','glacier','tree']);
+  assert.deepEqual(ownedItems(saved,'pets').map(p=>p.id),['fox','bunny','cat']);
+  assert.match(loadoutHTML(saved,'upgrades'),/내 썰매 4.*민트 소다.*내 펫 3.*단풍/);
+  const coins=saved.coins;
+  for(const [kind,id] of [['sleds','tree'],['pets','cat']])assert.ok(acquire(saved,kind,id));
+  assert.equal(saved.coins,coins);
+  assert.match(loadoutHTML(saved,'pets'),/art\/tree.svg.*트리.*art\/pet-cat.webp.*치즈/);
+  const art=id=>upgradeArt(saved,upgrades.find(i=>i.id===id));
+  assert.equal(art('width'),'art/tree.svg');
+  assert.equal(art('friend'),'art/pet-cat.webp');
+  assert.equal(art('charge'),'art/ember.svg');
 });
 
 test('all upgrade prices, rank level gates, stat effects and hard caps',()=>{
