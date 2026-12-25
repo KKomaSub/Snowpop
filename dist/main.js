@@ -1,14 +1,17 @@
 import {createAudio} from './audio.js';
-import {W,SnowGame,perks} from './game.js';
-import {preload,Painter,snowGlobe} from './paint.js';
+import {W,SnowGame,perks} from './game.js?v=aim2';
+import {preload,Painter,snowGlobe} from './paint.js?v=aim2';
 import {profile,progress,fmt,loadout,startMeter,settle,slot} from './growth.js';
 import {resultsHTML,roundRewards} from './results.js';
-import {workshop,levelPanel} from './shop.js';
+import {workshop,levelPanel} from './shop.js?v=aim2';
 const $=id=>document.getElementById(id);
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
 const pic=name=>'<img src="art/'+(name==='sled'?data.skin+'.svg':name+'.webp')+'" alt="">';
 const main=$('home'),play=$('playfield'),field=$('field'),hud=$('hud'),panel=$('panel'),sheet=$('sheet');
 const snow=snowGlobe($('snow'));
+// Keep the instructions with the controls even when an older page shell is cached.
+field.setAttribute('aria-label','드래그로 조준하고 놓으면 발사합니다. 키보드는 좌우 방향키로 조준하고 스페이스로 발사하세요.');
+$('hint').innerHTML='<b>조준하고 손을 떼면 발사!</b><span>누른 채로 방향을 맞춰요</span><span class="desktop">← → 조준　스페이스 발사</span>';
 let data,storageOK=true;
 try{data=profile(JSON.parse(localStorage.getItem(slot)))}catch{data=profile()}
 function persist(){
