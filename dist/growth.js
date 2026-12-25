@@ -40,16 +40,16 @@ export const sleds=[
  ['solstice','겨울의 별',20,2600,{twin:1,zone:30},25,{first:2,points:25}]
 ].map(([id,name,level,cost,base,unlock,extra])=>({id,name,level,cost,base,unlock,extra,src:'art/'+id+'.svg'}));
 export const pets=[
- ['bunny','모찌',1,0,{magnet:12},3,'눈송이 분열','눈덩이 2개 발사',24],
- ['cub','폴라',2,180,{width:6},4,'얼음 성벽','방패 1개 생성',32],
- ['fox','단풍',3,270,{charge:12},5,'불꽃 꼬리','피버 4초 발동',32],
- ['deer','루루',4,390,{chain:.4},6,'루돌프의 질주','15초간 썰매 확장',24],
- ['owl','부엉이 박사',5,520,{learn:18},7,'정밀 사격','선물 3개 또는 보스 2회 공격',27],
- ['cat','치즈',6,0,{gold:18},8,'황금 발톱','점수 2,000점과 코인 15개',30],
- ['seal','포동',8,750,{zone:18},10,'빙하 자석','14초간 아이템 자동 수집',24],
- ['panda','바오',10,1000,{points:15},12,'대나무 간식','하트 1개 회복. 하트가 가득 차거나 러시일 때는 방패 1개',40],
- ['wyrm','용용이',14,1600,{blast:20},16,'용의 숨결','선물 6개 또는 보스 3회 공격',38]
-].map(([id,name,level,cost,base,unlock,skill,detail,need])=>({id,name,level,cost,base,unlock,skill,detail,need,rest:({panda:12,cub:9,fox:6,deer:9,seal:9})[id]||5,src:'art/pet-'+id+'.webp'}));
+ ['bunny','모찌',1,0,{magnet:12},3,'눈송이 분열','눈덩이 2개 발사',27],
+ ['cub','폴라',3,240,{width:6},5,'얼음 성벽','방패 1개 생성',31],
+ ['fox','단풍',4,350,{charge:12},6,'불꽃 꼬리','피버 4초 발동',31],
+ ['deer','루루',5,500,{chain:.4},7,'루돌프의 질주','15초간 썰매 확장',26],
+ ['owl','부엉이 박사',6,660,{learn:18},8,'정밀 사격','선물 3개 또는 보스 2회 공격',28],
+ ['cat','치즈',7,0,{gold:18},9,'황금 발톱','점수 2,000점과 코인 15개',31],
+ ['seal','포동',10,960,{zone:18},12,'빙하 자석','14초간 아이템 자동 수집',26],
+ ['panda','바오',12,1300,{points:15},14,'대나무 간식','하트 1개 회복. 하트가 가득 차거나 러시일 때는 방패 1개',40],
+ ['wyrm','용용이',16,2000,{blast:20},18,'용의 숨결','선물 6개 또는 보스 3회 공격',35]
+].map(([id,name,level,cost,base,unlock,skill,detail,need])=>({id,name,level,cost,base,unlock,skill,detail,need,rest:({bunny:6,panda:12,cub:9,fox:6,deer:9,seal:9})[id]||5,src:'art/pet-'+id+'.webp'}));
 export const upgrades=[
  ['width','넓은 썰매',1,60,3,5,'sled.svg'],
  ['points','별빛 점수',1,70,4,6,'star.webp'],
@@ -94,17 +94,27 @@ function legacyAwards(d){
  if(added.length)d.fresh=true;
  return added
 }
+// Keep previously earned skills usable after the level gates change.
+const previousSkillLevels={cub:4,fox:5,deer:6,owl:7,cat:8,seal:10,panda:12,wyrm:16};
+export function skillLevel(d,item){
+ return d?.earlySkills?.includes(item.id)?previousSkillLevels[item.id]:item.unlock;
+}
 export function profile(raw){
  const old=raw&&typeof raw==='object'?raw:{};
- const d={version:2,skin:'sled',pet:'bunny',sleds:['sled'],pets:['bunny'],ranks:{},bonds:{},fresh:old.fresh===true,freshPet:old.freshPet===true,sound:old.sound!==false,auto:old.auto!==false};
+ const d={version:3,earlySkills:[],skin:'sled',pet:'bunny',sleds:['sled'],pets:['bunny'],ranks:{},bonds:{},fresh:old.fresh===true,freshPet:old.freshPet===true,sound:old.sound!==false,auto:old.auto!==false};
  for(const k of ['arcade','rush','stage','combo','presents','boss'])d[k]=number(old[k]);
- if(old.version===2){
+ if(old.version===2||old.version===3){
   d.xp=number(old.xp);d.coins=number(old.coins);
   for(const k of ['sleds','pets'])for(const item of catalog[k]){
    if(Array.isArray(old[k])&&old[k].includes(item.id)&&!d[k].includes(item.id))d[k].push(item.id);
   }
   for(const item of upgrades)d.ranks[item.id]=Math.min(item.max,number(old.ranks?.[item.id]));
-  for(const item of pets)d.bonds[item.id]=number(old.bonds?.[item.id]);
+  const level=progress(d).level;
+  for(const item of pets){
+   d.bonds[item.id]=number(old.bonds?.[item.id]);
+   const earned=old.version===2||(Array.isArray(old.earlySkills)&&old.earlySkills.includes(item.id));
+   if(earned&&d.pets.includes(item.id)&&level>=previousSkillLevels[item.id]&&level<item.unlock)d.earlySkills.push(item.id);
+  }
  }else{
   d.xp=Math.min(1e9,d.presents*3+d.boss*60);d.coins=200+d.presents+d.boss*45;
   for(let l=2;l<=progress(d).level;l++)d.coins+=reward(l);
@@ -142,7 +152,7 @@ export function loadout(d){
  add(sled.base);add(pet.base);
  if(level>=sled.unlock)add(sled.extra);
  for(const e of upgrades)mods[e.id]+=e.amount*(d.ranks[e.id]||0);
- return {mods,skin:sled.id,pet,level,auto:d.auto,bond:bond(d,pet.id)};
+ return {mods,skin:sled.id,pet:{...pet,unlock:skillLevel(d,pet)},level,auto:d.auto,bond:bond(d,pet.id)};
 }
 export function startMeter(d,mode){
  return {mode,initial:d[mode],xp:0,coins:0,paid:0,earned:0,broken:0,start:progress(d).level,awards:[],newItems:[],startBond:bond(d,d.pet)}
@@ -175,13 +185,4 @@ export function settle(d,g,m){
  d.coins+=bonus;m.coins+=bonus;
  const added=[...legacyAwards(d),...gifts(d,next)];m.newItems.push(...added);
  return {level:next,changed:level!==next,bonus,added,exp,earned}
-}
-export function milestones(level){
- const events=[];
- for(const i of sleds)if(i.level===level)events.push((i.cost?'상점 ':'선물 ')+i.name);
- for(const i of pets)if(i.level===level)events.push((i.cost?'펫 ':'선물 ')+i.name);
- for(const i of upgrades)if(i.level===level)events.push('강화 '+i.name);
- for(const i of pets)if(i.unlock===level)events.push(i.name+'의 '+i.skill);
- for(const i of sleds)if(i.unlock===level)events.push(i.name+' 추가 능력');
- return events;
 }

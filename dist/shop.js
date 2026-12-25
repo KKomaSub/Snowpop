@@ -1,4 +1,5 @@
-import {fmt,progress,describe,acquire,status,catalog,milestones,bond,bondSteps,reward} from './growth.js';
+import {fmt,progress,describe,acquire,status,catalog,skillLevel,bond,bondSteps,reward} from './growth.js';
+import {unlocks,cardsHTML} from './results.js';
 const $=id=>document.getElementById(id);
 const icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
 export const gold=n=>'<span class="money"><i class="coin"></i>'+fmt(n)+'</span>';
@@ -15,7 +16,8 @@ export function levelPanel(d){
  html+='<p class="note">선물 하나에 3 XP와 코인 1개를 받아요.<br>레벨 보상은 자동으로 지급돼요.</p><div class="road">';
  for(let i=level;i<=Math.max(25,level+4);i++){
   const next=i===level+1;
-  html+='<div class="milestone '+(next?'next':'')+'"><div><b>Lv. '+i+'</b>'+gold(reward(i))+(i===level?'<em>지급 완료</em>':next?'<em>다음 보상</em>':'')+'</div><p>'+milestones(i).join(' / ')+'</p></div>'
+  const items=unlocks(d,i-1,i,true);
+  html+='<div class="milestone '+(next?'next':'')+'"><div class="milestoneHead"><b>Lv. '+i+'</b>'+gold(reward(i))+(i===level?'<em>지급 완료</em>':next?'<em>다음 보상</em>':'')+'</div>'+(items.length?cardsHTML(items):'')+'</div>'
  }
  return html+'</div>';
 }
@@ -57,8 +59,8 @@ export function workshop(d,{open,persist,fx,refresh}){
   }else{
    body='<p>'+describe(i.base)+'</p>';
    let extra=pet?i.skill+'　'+i.detail+' (재충전 대기 '+i.rest+'초)':describe(i.extra);
-   const active=lvl>=i.unlock;
-   body+='<p class="'+(active?'bonus':'future')+'">'+(active?icon('checked'):icon('lock')+'Lv. '+i.unlock+' ')+extra+'</p>';
+   const unlock=pet?skillLevel(d,i):i.unlock,active=lvl>=unlock;
+   body+='<p class="'+(active?'bonus':'future')+'">'+(active?icon('checked'):icon('lock')+'Lv. '+unlock+' ')+extra+'</p>';
    if(alt&&s.locked)small='<p class="bonus">Lv. '+i.level+' 또는 '+alt+' 달성 시 지급</p>';
    if(pet){
     const b=bond(d,id),num=d.bonds[id]||0;

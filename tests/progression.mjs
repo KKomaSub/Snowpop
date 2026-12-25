@@ -2,14 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
+import {unlocks} from "../dist/results.js";
 import {SnowGame} from '../dist/game.js';
 import {
   profile, progress, reward, acquire, status, loadout, settle, startMeter, bond,
-  sleds, pets, upgrades, catalog, describe, milestones, bondSteps
+  sleds, pets, upgrades, catalog, describe, bondSteps
 } from '../dist/growth.js';
 
 const xpAt = l => (l-1)*(80+12*(l-2));
-const user = (level, opts={}) => profile({version:2, xp:xpAt(level), coins:100000, auto:false, ...opts});
+const user = (level, opts={}) => profile({version:3, xp:xpAt(level), coins:100000, auto:false, ...opts});
 const withPet = (p, l=p.unlock, extra={}) => user(l, {pets:[p.id], pet:p.id, ...extra});
 const near = (a,b) => assert.ok(Math.abs(a-b)<1e-8, 'expected '+a+' ≈ '+b);
 const game = (d, mode='arcade') => new SnowGame(760,mode,()=>{},()=>.3,loadout(d));
@@ -18,7 +19,7 @@ const dt=1/180;
 test('migrate v1 inventory, preferences, records and lifetime earnings exactly once', () => {
   const v1={skin:'aurora', presents:500, boss:2, sound:false, arcade:3989, rush:200, stage:5, combo:9};
   const migrated=profile(v1);
-  assert.equal(migrated.version,2);
+  assert.equal(migrated.version,3);
   for(const k of Object.keys(v1))assert.equal(migrated[k],v1[k]);
   assert.equal(migrated.xp,1620);
   assert.equal(migrated.pet,'bunny');
@@ -62,7 +63,7 @@ test('XP boundaries, automatic gifts and locks',()=>{
     }
     const at=user(item.level);
     assert.equal(at[kind].includes(item.id),item.cost===0);
-    assert.ok(milestones(item.level).length>0);
+    assert.ok(unlocks(at,item.level-1,item.level,true).some(c=>c.item===item));
   }
 });
 
@@ -300,7 +301,7 @@ test('only new hits get level bonuses and fractional earnings survive repeated c
 });
 
 test('a pet reward marks the pet collection and is not paid again on reload',()=>{
-  const d=user(5,{xp:xpAt(6)-2});
+  const d=user(6,{xp:xpAt(7)-2});
   d.fresh=false;
   const g=game(d),m=startMeter(d,'arcade');
   g.broken=1;
@@ -341,7 +342,7 @@ test('stacked perks respect limits and holding a charged skill does not waste it
  g.balls.length=2;
  assert.equal(g.usePet(),true);
  assert.equal(g.balls.length,4);
- assert.equal(g.rest,5);
+ assert.equal(g.rest,6);
  g.rest=dt;
  g.tick(dt);g.gainPet(1);
  assert.ok(g.energy>0)

@@ -137,18 +137,16 @@
  .buy{height:42px;font-size:16px}
 }
 /* Level rewards and live companion */
-.statusCard,.resultXP{border-radius:19px;background:#0d2369bd;padding:14px 16px}
-.resultXP{margin-top:10px}
-.statusCard>div:first-child,.milestone div,.resultXP>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.statusCard b,.resultXP strong{color:#ffdf68;font-size:18px}
-.statusCard p,.resultXP p{margin-top:7px;font-size:14px;color:#bde9ff}
-.statusCard .exp,.resultXP .exp{height:12px;margin-top:9px}
-.resultXP>div:first-child{font-size:14px;letter-spacing:-.035em}
+.statusCard{border-radius:19px;background:#0d2369bd;padding:14px 16px}
+.statusCard>div:first-child,.milestoneHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.statusCard b{color:#ffdf68;font-size:18px}
+.statusCard p{margin-top:7px;font-size:14px;color:#bde9ff}
+.statusCard .exp{height:12px;margin-top:9px}
 .road{margin-top:13px;overflow:auto;max-height:43dvh;overscroll-behavior:contain;scrollbar-width:thin}
 .milestone{text-align:left;padding:12px;border-bottom:1px solid #c7deff30}
 .milestone.next{background:#204fac;border-radius:13px;border:1px solid #82d1ff}
-.milestone div{justify-content:flex-start}
-.milestone b{width:62px;color:#ffe17e}
+.milestoneHead{justify-content:flex-start}
+.milestoneHead b{width:62px;color:#ffe17e}
 .milestone em{margin-left:auto;font-style:normal;font-size:13px;color:#acffe0}
 .milestone p{font-size:14px;color:#e0eeff;line-height:1.5;word-break:keep-all;margin-top:5px}
 .pauseAudio{font-size:15px;gap:6px;margin-top:19px;color:#d1e7ff}

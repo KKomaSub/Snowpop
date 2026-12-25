@@ -1,0 +1,15 @@
+{
+ "id": "/",
+ "start_url": "/",
+ "scope": "/",
+ "name": "스노우 팝! 크리스마스 대작전",
+ "short_name": "스노우 팝!",
+ "display": "standalone",
+ "lang": "ko",
+ "theme_color": "#061461",
+ "background_color": "#06165c",
+ "icons": [
+  {"src": "art/icon-192.webp", "sizes": "192x192", "type": "image/webp"},
+  {"src": "art/icon-512.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any maskable"}
+ ]
+}

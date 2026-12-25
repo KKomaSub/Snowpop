@@ -1,8 +1,9 @@
 import {createAudio} from './audio.js';
 import {W,SnowGame,perks} from './game.js';
 import {preload,Painter,snowGlobe} from './paint.js';
-import {profile,progress,fmt,loadout,startMeter,settle,slot,milestones,bond} from './growth.js';
-import {workshop,levelPanel,gold} from './shop.js';
+import {profile,progress,fmt,loadout,startMeter,settle,slot} from './growth.js';
+import {resultsHTML,roundRewards} from './results.js';
+import {workshop,levelPanel} from './shop.js';
 const $=id=>document.getElementById(id);
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
 const pic=name=>'<img src="art/'+name+(name==='sled'?'.svg':'.webp')+'" alt="">';
@@ -35,6 +36,7 @@ function best(){
 persist();best();
 let game=null,draw=null,modal='',pointer=null,acc=0,last=0,marks,scoreKey,lifeKey,stageKey,skillKey,saveClock=0;
 const audio=createAudio({
+ menu:$('menuLoop'),
  enabled:()=>data.sound,
  track:()=>document.hidden||modal==='pause'?null:game&&modal!=='over'?'music':'home',
  refresh:audioUI
@@ -59,7 +61,8 @@ function unlockSound(e){
 for(const t of ['pointerdown','pointerup','touchend','keydown','click'])window.addEventListener(t,unlockSound,{capture:true,passive:true});
 for(const b of document.querySelectorAll('.audio'))b.onclick=toggleSound;
 function resumeSound(){if(!document.hidden)initSound()}
-window.addEventListener('pageshow',e=>{if(e.persisted)resumeSound()});
+window.addEventListener('pageshow',resumeSound);
+window.addEventListener('focus',resumeSound);
 window.addEventListener('online',resumeSound);
 resumeSound();
 const keys=new Set(),tick=1/180;
@@ -128,30 +131,15 @@ function notice(txt){
 }
 function updateRecord(){
  if(!game||!marks)return;
- const result=settle(data,game,marks);
- if(!result)return;
- if(result.changed||game.bond!==bond(data,game.pet.id)){
-  game.equip(loadout(data));
-  if(result.changed){
-   notice('Lv. '+result.level+' 달성!　+'+fmt(result.bonus)+' 코인'+(result.added.length?'　'+result.added.join(', ')+' 획득':''));
-   fx('reward',.72,1.12)
-  }else notice(game.pet.name+' 친밀도 '+game.bond+' 달성!')
- }else if(result.added.length)notice(result.added.join(', ')+' 획득!');
+ // Checkpoints protect earned currency. Keep the HUD and gear stable until the next run.
+ if(!settle(data,game,marks))return;
  persist();saveClock=game.clock;
-}
-function gains(){
- const p=progress(data),lvled=p.level>marks.start;
- const bondUp=bond(data,data.pet)>marks.startBond;
- const summary=marks.newItems.length?marks.newItems.join(', ')+' 획득':lvled?milestones(p.level).slice(0,2).join(' / '):'';
- return '<div class="resultXP"><div><strong>'+(lvled?'레벨 업!　':'')+'Lv. '+p.level+'</strong><span>+'+fmt(marks.xp)+' XP</span>'+gold(marks.coins)+'</div>'+
-  '<div class="exp"><i style="width:'+p.percent+'%"></i></div>'+
-  (summary?'<p>'+summary+'</p>':'')+(bondUp?'<p>'+game.pet.name+' 친밀도 '+bond(data,data.pet)+' 달성</p>':'')+'</div>'
 }
 function pause(){
  if(!game||panel.open||game.phase==='over'||game.phase==='upgrade')return;
  updateRecord();
  modalOpen('pause','잠깐 쉬기','<div class="summary">'+row(game.rush?'남은 시간':'스테이지',game.rush?Math.ceil(game.time)+'초':game.stage)+
- row('점수',fmt(game.score))+row('최대 콤보',game.longest)+'</div>'+gains()+
+ row('점수',fmt(game.score))+row('최대 콤보',game.longest)+'</div>'+
  action('close','계속하기','play','cta')+'<div class="lower">'+action('again','다시 시작','retry')+action('home','처음으로','house')+'</div>'+
  '<button class="pauseAudio" data-action="sound"></button>',true);
  pauseAudio()
@@ -161,12 +149,13 @@ function pauseAudio(){
  if(button)button.innerHTML=icon(data.sound?'on':'off')+(data.sound?'소리 끄기':'소리 켜기')
 }
 function finish(){
- updateRecord();const g=game;
- modalOpen('over',g.rush?'러시 종료!':'게임 종료',
-  '<div class="award">'+(g.score>marks.initial?'새로운 최고 기록!':'최고 기록 '+fmt(data[g.mode]))+'</div>'+
-  '<div class="final">'+pic('cup')+fmt(g.score)+'</div><div class="summary">'+
-  row(g.rush?'터뜨린 선물':'스테이지',g.rush?g.broken:g.stage)+row('최대 콤보',g.longest)+row('퍼펙트 샷',g.perfects)+'</div>'+gains()+
-  action('again','한 판 더','retry','cta')+'<div class="lower">'+action('garage','성장 메뉴',null)+action('home','처음으로','house')+'</div>')
+ updateRecord();
+ const reward=roundRewards(data,marks);
+ $('notice').hidden=true;
+ modalOpen('over',game.rush?'러시 종료!':'게임 종료',
+  resultsHTML(data,game,marks,reward)+'<div class="resultActions">'+
+  action('again','한 판 더','retry','cta')+'<div class="lower">'+action('garage','성장 메뉴',null)+action('home','처음으로','house')+'</div></div>');
+ if(reward.levelUp||reward.gained.length){fx('reward',.72,1.12);vibrate(24)}
 }
 function upgrade(){
  updateRecord();
