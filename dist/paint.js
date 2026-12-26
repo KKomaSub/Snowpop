@@ -11,6 +11,7 @@ export const preload=Promise.all(Object.keys(sources).map(name=>new Promise(reso
 })));
 const paint=['#ff4151','#38eba1','#24e6ff','#dc85ff','#ffdf47','#ffad28','#bfeaff'];
 const TAU=Math.PI*2,rand=Math.random,reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const compact=matchMedia('(pointer:coarse), (max-width:600px)').matches;
 function disc(c,x,y,r,fill){
  c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=fill;c.fill()
 }
@@ -25,7 +26,15 @@ function twinkle(c,x,y,r,fill){
 }
 function img(c,name,x,y,w,h=w){
  let s=sprites[name];
- if(s?.naturalWidth)c.drawImage(s,x-w/2,y-h/2,w,h);
+ if(!s||(s instanceof Image&&(!s.naturalWidth||!s.complete)))return;
+ // A moving SVG would otherwise need to be rasterized again on every squash.
+ if(compact&&s instanceof Image&&name.startsWith('sled-')){
+  const tile=document.createElement('canvas');
+  tile.width=384;tile.height=96;
+  tile.getContext('2d').drawImage(s,0,0,tile.width,tile.height);
+  sprites[name]=s=tile
+ }
+ c.drawImage(s,x-w/2,y-h/2,w,h);
 }
 function label(c,msg,x,y,sz,color='#fff',stroke='#102668',weight=800){
  c.save();c.font=weight+' '+sz+'px Pop, "Noto Sans KR", sans-serif';c.textAlign='center';c.textBaseline='middle';
@@ -44,9 +53,10 @@ function orb(hot=false){
 }
 const iceball=orb(),hotball=orb(true);
 export function snowGlobe(canvas){
- const c=canvas.getContext('2d');let w,h,flakes,sparks,t0=-1000;
+ const c=canvas.getContext('2d');let w,h,flakes,sparks,t0=-1000,lastHome;
  const reset=()=>{
-  w=innerWidth;h=innerHeight;let d=Math.min(devicePixelRatio,1.75);
+  w=innerWidth;h=innerHeight;lastHome=undefined;
+  const d=compact?1:Math.min(devicePixelRatio,1.75);
   canvas.width=w*d;canvas.height=h*d;c.setTransform(d,0,0,d,0,0);
   flakes=Array.from({length:clamp(Math.floor(w*h/6200),55,210)},()=>{
     const z=rand()**2;return{x:rand()*w,y:rand()*h,r:.65+z*2.75,v:.24+z*.86,p:rand()*TAU,o:.28+rand()*.65}
@@ -55,7 +65,9 @@ export function snowGlobe(canvas){
  };
  reset();window.addEventListener('resize',reset);
  return (t,home)=>{
-  if((t-t0)<(home?1/45:1/30))return;
+  const fps=compact?(home?30:20):(home?45:30);
+  if(home===lastHome&&(reduce||t-t0<1/fps-.001))return;
+  lastHome=home;
   let dt=Math.min(.1,t-t0);t0=t;
   c.clearRect(0,0,w,h);c.globalAlpha=1;
   let num=home?flakes.length:flakes.length*.5;
@@ -81,15 +93,22 @@ export class Painter {
   this.notice=null;this.nextPop=0;this.comboPulse=0;
  }
  resize(width,height){
-  const d=Math.min(2.5,window.devicePixelRatio||1);
+  // Cap the backing store, keeping collision coordinates and CSS size unchanged.
+  const cap=compact?clamp(Math.sqrt(720000/Math.max(1,width*height)),1,1.75):2.5;
+  const d=Math.min(cap,window.devicePixelRatio||1);
   this.el.width=Math.round(width*d);this.el.height=Math.round(height*d);
   this.c.setTransform(this.el.width/W,0,0,this.el.height/this.H,0,0);
+  const color=this.c.createLinearGradient(0,0,W,0);
+  color.addColorStop(0,'#ffaa1c8a');color.addColorStop(.07,'#ffc43a08');color.addColorStop(.93,'#ffc43a08');color.addColorStop(1,'#ffaa1c8a');
+  this.fireGlow=color;
  }
  ring(x,y,color,max=38){this.rings.push({x,y,color,max,t:0,life:.29})}
  spray(x,y,color,n=12,v=150){
   if(reduce)n=Math.ceil(n*.35);
+  else if(compact)n=Math.ceil(n*.72);
   let a=this.particles;
-  for(let i=0;i<n&&a.length<250;i++){
+  const limit=compact?96:250;
+  for(let i=0;i<n&&a.length<limit;i++){
    const speed=v*(.23+rand()),ang=TAU*rand();
    a.push({x,y,dx:speed*Math.cos(ang),dy:speed*Math.sin(ang)-v*.3,color:i%4===0?'#fff':i%4===1?'#ffdd53':color,
     type:i%4,r:2+rand()*4,t:0,angle:ang,life:.3+rand()*.42})
@@ -299,9 +318,7 @@ export class Painter {
   if(!reduce&&this.shake>0)c.translate((rand()*2-1)*this.shake,(rand()*2-1)*this.shake);
   if(this.flash>0){c.globalAlpha=this.flash*.68;c.fillStyle='#ff1734';c.fillRect(0,0,W,H);c.globalAlpha=1}
   if(g.fire>0){
-   const color=c.createLinearGradient(0,0,W,0);
-   color.addColorStop(0,'#ffaa1c8a');color.addColorStop(.07,'#ffc43a08');color.addColorStop(.93,'#ffc43a08');color.addColorStop(1,'#ffaa1c8a');
-   c.fillStyle=color;c.fillRect(0,0,W,H)
+   c.fillStyle=this.fireGlow;c.fillRect(0,0,W,H)
   }
 
   if(g.phase!=='clear')this.board(c);

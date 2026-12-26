@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker,{Arena,Table} from '../server/worker.js';
-import {MAX_HP,MAX_ANGLE,DURATION} from '../dist/duel-engine.js';
+import {MAX_HP,MAX_ANGLE,DURATION,BOSS_NEED} from '../dist/duel-engine.js';
 
 class Socket extends EventTarget{
  messages=[];
@@ -16,7 +16,7 @@ class Socket extends EventTarget{
 
 function pair(t){
  const a=new Socket(),b=new Socket(),release=t.mock.fn();
- const table=new Table('143256',release);
+ const table=new Table('1432',release);
  t.after(()=>{if(table.players.length)table.destroy('expired')});
  table.add(a,'boss','mint','fox');
  a.receive({type:'ready'});
@@ -35,6 +35,9 @@ test('both ready, three second countdown, authoritative actions and identical ev
  assert.equal(b.last('start').role,'sled');
  assert.equal(a.last('start').skin,'tree');
  const shot={type:'input',round:1,launch:true,angle:10};
+ const frames=()=>a.messages.filter(m=>m.type==='frame').length;
+ table.tick(table.started+40);
+ assert.equal(frames(),1);
  table.tick(table.started+2999);
  b.receive(shot);
  const s=table.state;
@@ -50,9 +53,20 @@ test('both ready, three second countdown, authoritative actions and identical ev
  assert.equal(s.angle,MAX_ANGLE);
  assert.ok(s.ball);
  a.receive({type:'input',round:1,skill:true});
+ assert.equal(s.spike,null);
+ b.receive({type:'input',round:1,gift:true,skill:true,sledCharge:100});
+ assert.equal(s.boost,0);
+ assert.equal(s.boxes.length,0);
+ a.receive({type:'input',round:1,gift:true,bossCharge:BOSS_NEED});
+ assert.equal(s.boxes.length,1);
+ assert.equal(s.bossCharge,0);
+ s.bossCharge=BOSS_NEED;
+ a.receive({type:'input',round:1,skill:true});
  assert.ok(s.spike);
  table.tick(table.started+3040);
  assert.deepEqual(a.last('frame'),b.last('frame'));
+ assert.equal(b.last('frame').s.boxes.length,1);
+ assert.equal(b.last('frame').s.bossCharge,0);
  assert.ok(a.last('frame').s.events.some(e=>e.type==='cast'));
  assert.equal(s.events.length,0);
 });
@@ -133,8 +147,12 @@ test('room code routing, full rooms, late joins and independent quick matches',a
  const open=async path=>(await worker.fetch(new Request('https://example.com/'+path,{
   headers:{Origin:'https://snowpop.pages.dev',Upgrade:'websocket'}
  }),{ROOMS})).webSocket;
+ for(const invalid of ['123','012345','abcd','','12345']){
+  const req=new Request('https://example.com/join?code='+invalid,{headers:{Origin:'https://snowpop.pages.dev',Upgrade:'websocket'}});
+  assert.equal((await worker.fetch(req,{ROOMS})).status,400);
+ }
  const host=await open('host?role=boss'),code=host.last('room').code;
- assert.match(code,/^\d{6}$/);
+ assert.match(code,/^\d{4}$/);
  const join='join?code='+code+'&role=boss';
  const guest=await open(join);
  assert.equal(guest.last('room').role,'sled');

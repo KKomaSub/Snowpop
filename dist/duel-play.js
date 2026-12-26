@@ -1,46 +1,60 @@
-import {DuelArt} from './duel-art.js?v=duel1';
-import {WIDTH,HEIGHT,PADDLE_Y,PADDLE_W,PADDLE_SPEED,BOSS_SPEED,MAX_ANGLE,
- BALL_R,BOSS_R,MAX_HP,MAX_LIVES,DURATION,BOSS_CD,SLED_CD} from './duel-engine.js?v=duel1';
+import {DuelArt} from './duel-art.js?v=duel2';
+import {DuelMotion} from './duel-motion.js?v=duel2';
+import {WIDTH,HEIGHT,PADDLE_Y,PADDLE_W,BOSS_SPEED,MAX_ANGLE,
+ BALL_R,BOSS_R,MAX_HP,MAX_LIVES,DURATION,BOSS_NEED,SLED_NEED,giftSpot} from './duel-engine.js?v=duel2';
 
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
-const slide=(x,target,d)=>x+clamp(target-x,-d,d);
-const audio={hit:'boom',lost:'fall',gift:'pop',cast:'swish',strike:'boom',skill:'reward',perfect:'reward',serve:'swish',bounce:'bounce'};
+const audio={hit:'boom',lost:'fall',gift:'pop',place:'pop',cast:'swish',strike:'boom',skill:'reward',perfect:'reward',serve:'swish',bounce:'bounce'};
+const iceIcon='<svg class="dIce" aria-hidden="true" viewBox="0 0 36 36"><path d="M18 34 5 13 12 3h12l7 10Z" fill="#62dafa" stroke="#e9ffff" stroke-width="2" stroke-linejoin="round"/><path d="m18 34 2-19 11-2Z" fill="#2e8bde"/><path d="M18 34 5 13l7-10 1 11Z" fill="#b8fbff"/><path d="m12 3 8 12 4-12Z" fill="#fff"/><path fill="#fff" d="m5 17 1 4 4 1-4 1-1 4-1-4-4-1 4-1Zm25-16 1 3 4 1-4 1-1 4-1-4-4-1 4-1Z"/></svg>';
+const setText=(element,value)=>{if(element.textContent!==String(value))element.textContent=value};
+const disable=(button,off)=>{if(button.disabled!==off)button.disabled=off};
 
 export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
  const boss=role==='boss',ability=boss?'얼음 기둥':'별빛 유도';
  const $=id=>root.querySelector('#'+id);
- root.innerHTML=`<div class="dGame">
+ const status=(snowman)=>{
+  const mine=snowman===boss;
+  return `<div class="dHP ${snowman?'':'dHearts'} ${mine?'mine':''}">
+   <img src="art/${snowman?'boss':'heart'}.webp" alt=""><span>${mine?(snowman?'나 (보스)':'내 썰매'):(snowman?'보스':'썰매')} <b id="${snowman?'dHP':'dLives'}">${snowman?MAX_HP:MAX_LIVES}</b></span>
+   <div><i id="${snowman?'dBar':'dLifeBar'}"></i></div></div>`
+ };
+ root.innerHTML=`<div class="dGame ${role}">
   <div class="dBoard">
    <div class="dTop">
-    <div class="dHP ${boss?'mine':''}"><img src="art/boss.webp" alt=""><span>보스 <b id="dHP">${MAX_HP}</b></span><div><i id="dBar"></i></div></div>
+    ${status(boss)}
     <strong id="dTimer">${DURATION}</strong>
-    <div class="dHP dHearts ${boss?'':'mine'}"><img src="art/heart.webp" alt=""><span>썰매 <b id="dLives">${MAX_LIVES}</b></span><div><i id="dLifeBar"></i></div></div>
+    ${status(!boss)}
     <button class="glass circle" data-d="back" aria-label="대결 나가기"><svg><use href="#close"/></svg></button>
    </div>
-   <canvas id="dField" tabindex="0" aria-label="${boss?'보스 좌우 이동':'조준하고 놓아 발사, 좌우로 받아치기'}"></canvas>
+   <canvas id="dField" tabindex="0" aria-label="${boss?'내 눈사람 보스, 좌우로 피하기':'내 썰매, 조준하고 놓아 발사, 좌우로 받아치기'}"></canvas>
    <div class="dBottom">
-    <div><b>${boss?'눈사람 보스':'썰매'}</b><span id="dTip"></span></div>
-    <button id="dPower" disabled><img src="art/${boss?'sky':'star'}.webp" alt=""><span>${ability}<small id="dCool"></small></span></button>
+    ${boss?`<button id="dGift" class="dMove" disabled><img src="art/berry.webp" alt=""><span id="dGiftLabel">선물 놓기</span></button>`:'<span id="dTip">조준 후 놓기</span>'}
+    <button id="dPower" class="dMove" disabled>
+     ${boss?iceIcon:'<img src="art/star.webp" alt="">'}
+     <span class="dAbility"><span>${ability} <small id="dCharge"></small></span><span class="dGauge"><i id="dFill"></i></span></span>
+    </button>
    </div>
    <div id="dCount" role="status">3</div>
    <div id="dLost" hidden>연결 확인 중…</div>
    <div id="dQuit" hidden><b>대결을 나갈까요?</b><p>나가면 기권패로 처리돼요.</p><div class="dPairActions"><button class="dSecondary" id="dOut">나가기</button><button class="dQuick" id="dStay">계속하기</button></div></div>
   </div></div>`;
- const field=$('dField'),power=$('dPower'),prompt=$('dQuit'),count=$('dCount'),tip=$('dTip'),cool=$('dCool');
- const art=new DuelArt(field),keys=new Set(),abort=new AbortController();
+ const field=$('dField'),power=$('dPower'),prompt=$('dQuit'),count=$('dCount'),tip=$('dTip'),charge=$('dCharge'),fill=$('dFill');
+ const gift=$('dGift'),giftLabel=$('dGiftLabel'),lost=$('dLost');
+ const motion=new DuelMotion(role),art=new DuelArt(field),keys=new Set(),abort=new AbortController();
  const listen=(target,type,fn)=>target.addEventListener(type,fn,{signal:abort.signal});
- let raf,last=performance.now(),received=last,previous=null,state=null,wait=3;
- let pointer=null,aim=false,angle=null,target=null,px=WIDTH/2,dirty=false,sent=0;
+ let raf,last=performance.now(),received=last,state=null,wait=3;
+ let pointer=null,aim=false,angle=null,target=null,dirty=false,sent=0;
  const aiming=()=>!boss&&!state?.ball;
  const active=()=>state&&!wait&&!state.winner&&prompt.hidden;
  function flush(now,extras){
-  if(!active()||(!extras&&(!dirty||now-sent<32)))return;
+  if(!active()||(!extras&&(!dirty||now-sent<28)))return;
   const action=aiming()?{angle:angle??state.angle}:{x:target??(boss?state.bt:state.pt)};
   control({...action,...extras});dirty=false;sent=now
  }
  function move(x){
   const radius=boss?BOSS_R:PADDLE_W/2;
-  target=clamp(x,radius,WIDTH-radius);dirty=true
+  const next=clamp(x,radius,WIDTH-radius);
+  if(next!==target){target=next;dirty=true}
  }
  function setAngle(a){angle=clamp(a,-MAX_ANGLE,MAX_ANGLE);dirty=true}
  function point(e){
@@ -50,26 +64,39 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
    setAngle(Math.atan2(x-state.px,Math.max(65,PADDLE_Y-BALL_R-y)))
   }else if(!aiming())move(x)
  }
- function clear(){pointer=null;aim=false;keys.clear();dirty=false}
+ function clear(){pointer=null;aim=false;keys.clear();dirty=false;target=null}
  function confirmExit(){
   clear();prompt.hidden=!prompt.hidden;
   if(prompt.hidden)field.focus({preventScroll:true});
   else $('dStay').focus({preventScroll:true})
  }
  $('dOut').onclick=quit;$('dStay').onclick=confirmExit;
- function skill(){
-  if(!active()||power.disabled)return;
-  flush(performance.now(),{skill:true});field.focus({preventScroll:true})
+ function trigger(button,action){
+  if(!active()||button.disabled)return;
+  flush(performance.now(),action);
+  field.focus({preventScroll:true})
  }
- power.onclick=skill;
+ const skill=()=>trigger(power,{skill:true});
+ const place=()=>trigger(gift,{gift:true});
+ // A second finger can fire while the first keeps dragging the character.
+ function bindMove(button,fire){
+  listen(button,'pointerdown',e=>{
+   if(e.button!==0)return;
+   e.preventDefault();fire()
+  });
+  listen(button,'click',e=>{if(e.detail===0)fire()})
+ }
+ bindMove(power,skill);
+ if(gift)bindMove(gift,place);
  listen(field,'pointerdown',e=>{
   if(!active()||pointer!==null||e.button!==0)return;
   e.preventDefault();field.focus({preventScroll:true});pointer=e.pointerId;
-  field.setPointerCapture(pointer);aim=aiming();point(e)
+  field.setPointerCapture(pointer);aim=aiming();point(e);
+  if(!aim)flush(performance.now())
  });
  listen(field,'pointermove',e=>{
   if(!active())return;
-  if(e.pointerId===pointer||(!aiming()&&pointer===null&&e.pointerType==='mouse'))point(e)
+  if(e.pointerId===pointer||(!boss&&!aiming()&&pointer===null&&e.pointerType==='mouse'))point(e)
  });
  listen(field,'pointerup',e=>{
   if(e.pointerId!==pointer)return;
@@ -85,16 +112,39 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
   if(!active()||!['ArrowLeft','ArrowRight','KeyA','KeyD','KeyX','Space','Enter'].includes(e.code))return;
   if(e.target.tagName==='BUTTON'&&['Space','Enter'].includes(e.code))return;
   e.preventDefault();if(e.repeat)return;
-  if(e.code==='KeyX'||e.code==='Space'||e.code==='Enter'){
+  if(boss&&e.code==='Space')place();
+  else if(e.code==='KeyX'||e.code==='Space'||e.code==='Enter'){
    if(aiming()&&e.code!=='KeyX')flush(performance.now(),{launch:true});
    else skill()
   }else keys.add(e.code)
  });
  listen(window,'keyup',e=>keys.delete(e.code));
  const resize=new ResizeObserver(()=>art.resize());
- resize.observe(field);art.resize();field.focus({preventScroll:true});
+ resize.observe(field);field.focus({preventScroll:true});
+ function meters(prev){
+  const n=boss?state.bossCharge:state.sledCharge,max=boss?BOSS_NEED:SLED_NEED;
+  const casting=boss?!!state.spike:state.boost>0;
+  const ready=n>=max&&!!state.ball&&!casting&&!wait;
+  disable(power,!ready);
+  const caption=casting?'발동 중':ready?'사용':n>=max?'발사 대기':boss?n+'/'+max:n+'%';
+  setText(charge,caption);
+  if(!prev||n!==(boss?prev.bossCharge:prev.sledCharge)){
+   fill.style.transform='scaleX('+n/max+')';
+   if(n>=max){vibrate(16);fx('reward',.38,1.5)}
+  }
+  if(boss){
+   const available=!!giftSpot(state);
+   disable(gift,!!wait||!available);
+   setText(giftLabel,state.giftCD>0?Math.ceil(state.giftCD)+'초':available?'선물 놓기':'옆으로 이동')
+  }else{
+   setText(tip,state.spike?'빨간 곳 피하기':aiming()?'조준 후 놓기':ready?'스킬 준비 완료':'받아쳐서 충전');
+   tip.classList.toggle('urgent',!!state.spike)
+  }
+ }
  function receive(m){
-  previous=state;state=m.s;received=performance.now();
+  const previous=state;
+  state=m.s;received=performance.now();
+  motion.receive(state,received);
   if(!!previous?.ball!==!!state.ball&&!boss){
    angle=null;aim=false;target=state.pt;dirty=false;keys.clear()
   }
@@ -113,20 +163,12 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
   if(Math.ceil(state.time)!==Math.ceil(previous?.time)){
    $('dTimer').textContent=Math.ceil(state.time);$('dTimer').classList.toggle('urgent',state.time<=10)
   }
-  const cd=boss?state.bossCD:state.sledCD;
-  power.disabled=!!wait||!state.ball||cd>0;
-  const caption=cd>0?Math.ceil(cd)+'초':state.ball?'준비 완료':'발사 대기';
-  if(cool.textContent!==caption)cool.textContent=caption;
-  power.style.setProperty('--ready',(100*(1-cd/(boss?BOSS_CD:SLED_CD)))+'%');
-  const text=boss?(state.spike?'얼음 기둥 발동!':'좌우로 움직여 피하세요'):
-   state.spike?'빨간 구역 탈출!':aiming()?'조준하고 놓으면 발사':'별로 받아쳐서 추적';
-  if(tip.textContent!==text)tip.textContent=text;
-  tip.classList.toggle('urgent',!!state.spike&&!boss)
+  meters(previous)
  }
  function animate(now){
-  const dt=clamp((now-last)/1000,0,.05);last=now;
+  const dt=clamp((now-last)/1000,0,.06);last=now;
   raf=requestAnimationFrame(animate);
-  $('dLost').hidden=now-received<2000;
+  if(lost.hidden!==(now-received<2000))lost.hidden=now-received<2000;
   if(!state)return;
   if(active()){
    const dir=Number(keys.has('ArrowRight')||keys.has('KeyD'))-Number(keys.has('ArrowLeft')||keys.has('KeyA'));
@@ -136,20 +178,8 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
    }
    flush(now)
   }
-  // Smooth server snapshots without extrapolating score or collisions.
-  const f=clamp((now-received)/40,0,1);
-  const blend=(a,b)=>a+(b-a)*f;
-  const frame={...state,...gear};
-  if(previous){
-   frame.bx=blend(previous.bx,state.bx);
-   if(state.ball&&previous.ball)frame.ball={...state.ball,x:blend(previous.ball.x,state.ball.x),y:blend(previous.ball.y,state.ball.y)};
-   if(boss)frame.px=blend(previous.px,state.px)
-  }
-  if(!boss){
-   px=slide(px,aiming()?state.px:target??state.px,PADDLE_SPEED*dt);
-   frame.px=px;
-   if(angle!==null&&aiming())frame.angle=angle
-  }
+  const frame=motion.render(now,dt,target,angle);
+  frame.skin=gear.skin;frame.pet=gear.pet;
   art.draw(frame,role,dt)
  }
  raf=requestAnimationFrame(animate);

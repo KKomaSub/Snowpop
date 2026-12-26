@@ -1,14 +1,14 @@
 import {sleds,pets} from './growth.js';
-import {DURATION,MAX_HP,MAX_LIVES,BOOST_TIME} from './duel-engine.js?v=duel1';
-import {playDuel} from './duel-play.js?v=duel1';
+import {DURATION,MAX_HP,BOSS_NEED} from './duel-engine.js?v=duel2';
+import {playDuel} from './duel-play.js?v=duel2';
 
 const endpoint='wss://snowpop-duel.ijunu3343-4e8.workers.dev/';
 const icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
 const roleName={sled:'썰매',boss:'눈사람 보스'};
-const goal={sled:'보스 체력 '+MAX_HP+'칸을 깎아요',boss:DURATION+'초 동안 버텨요'};
+const goal={sled:'체력 '+MAX_HP+'칸 깎기',boss:DURATION+'초 버티기'};
 const tips={
- sled:'가운데 별로 받아치면 눈덩이가 보스를 추적해요. 별빛 유도를 쓰면 '+BOOST_TIME+'초간 선물을 관통해요.',
- boss:'좌우로 움직여 눈덩이를 피해요. 얼음 기둥으로 썰매를 맞혀 하트 '+MAX_LIVES+'개를 모두 없애도 이겨요.'
+ sled:'조준하고 손을 떼면 발사!<br>공을 받아쳐서 별빛 유도를 충전해요.',
+ boss:'좌우로 피하고 앞에 선물을 놓아요.<br>선물이 '+BOSS_NEED+'개 터지면 얼음 기둥을 쓸 수 있어요.'
 };
 const errors={full:'이미 두 명이 있는 방이에요.',missing:'방을 찾지 못했어요. 코드를 확인해 주세요.',expired:'기다리는 시간이 지나 방이 닫혔어요.',gone:'상대가 방을 나갔어요.',taken:'방을 만들지 못했어요. 다시 시도해 주세요.',offline:'연결이 끊겼어요. 네트워크를 확인해 주세요.'};
 const art=(role,gear)=>role==='boss'?'<img class="snowman" src="art/boss.webp" alt="">':
@@ -34,23 +34,19 @@ export function createDuel(root,{gear,fx,vibrate,battle,exit}){
   view=name;
   root.innerHTML='<div class="dPanel d-'+name+'">'+closeButton+'<h2>'+title+'</h2>'+body+'</div>';
  }
- function portraits(info){
-  return '<div class="dPair">'+['sled','boss'].map(r=>{
-   const me=r===selected,tag=info?(r===role?'나':'상대'):'';
-   return '<button class="dRole '+r+(info&&r===role?' isMe':'')+'" '+(info?'disabled':'data-d="'+r+'" aria-pressed="'+me+'"')+'>'+
-    '<span class="dArt">'+art(r,info?safeGear(info):gear())+'</span><b>'+roleName[r]+'</b><small>'+goal[r]+'</small>'+
-    (info?'<span class="dBadge '+((r===role?info.ready:info.otherReady)?'set':'')+'">'+tag+((r===role?info.ready:info.otherReady)?' 준비 완료':'')+'</span>':'')+'</button>'
-  }).join('')+'<i class="dVS">VS</i></div>'
+ function portraits(){
+  return '<div class="dPair">'+['sled','boss'].map(r=>
+   '<button class="dRole '+r+'" data-d="'+r+'" aria-pressed="'+(r===selected)+'">'+
+    '<span class="dArt">'+art(r,gear())+'</span><b>'+roleName[r]+'</b><small>'+goal[r]+'</small></button>'
+  ).join('')+'<i class="dVS">VS</i></div>'
  }
  function home(message=''){
   disconnect();root.hidden=false;code='';
-  page('menu','보스 대결',
-   '<p class="dMeta">온라인 1:1 <i></i> 장비 능력치 동일</p>'+
-   portraits()+
-   button('host','선택한 역할로 방 만들기','dPrimary')+
-   '<form id="dJoin"><input id="dCode" type="text" inputmode="numeric" maxlength="6" autocomplete="off" enterkeyhint="go" placeholder="방 코드 6자리" aria-label="방 코드 6자리"><button class="dSecondary">입장</button></form>'+
+  page('menu','1:1 대결',portraits()+
+   button('host','방 만들기','dPrimary')+
+   '<form id="dJoin"><input id="dCode" type="text" inputmode="numeric" maxlength="4" autocomplete="off" enterkeyhint="go" placeholder="방 코드 4자리" aria-label="방 코드 4자리"><button class="dSecondary">입장</button></form>'+
    '<p role="status" class="dError" id="dError">'+message+'</p>'+
-   '<div class="dDivider">또는</div>'+button('quick',icon('play')+' 빠른 대전 <small>역할 랜덤</small>','dQuick'));
+   '<div class="dDivider"></div>'+button('quick',icon('play')+' 빠른 대전 <small>역할 랜덤</small>','dQuick'));
  }
  function open(invite){
   root.hidden=false;
@@ -121,10 +117,12 @@ export function createDuel(root,{gear,fx,vibrate,battle,exit}){
    return
   }
   if(view!=='room'){vibrate(26);fx('reward',.52)}
-  page('room','대결 준비',portraits(m)+'<div class="dRules"><b>'+roleName[role]+'</b>'+tips[role]+
-   '<small class="desktop">← → 이동　'+(role==='sled'?'스페이스 발사　':'')+'X 스킬</small></div>'+
-   '<p class="dMeta">'+(m.otherReady?'상대가 준비됐어요':'두 명 모두 준비하면 시작해요')+'</p>'+
-   '<button class="dPrimary" data-d="ready" '+(m.ready?'disabled':'')+'>'+(m.ready?'상대를 기다리는 중…':'준비 완료')+'</button>')
+  page('room','나는 '+roleName[role],
+   '<div class="dSolo">'+art(role,safeGear(m))+'</div>'+
+   '<div class="dRules">'+tips[role]+
+   '<small class="desktop">← → 이동　스페이스 '+(role==='sled'?'발사':'선물')+'　X 스킬</small></div>'+
+   '<button class="dPrimary" data-d="ready" '+(m.ready?'disabled':'')+'>'+
+   (m.ready?'상대를 기다리는 중…':m.otherReady?'준비하고 시작':'준비 완료')+'</button>')
  }
  function start(m){
   stopGame();role=m.role;round=m.round;view='game';battle(true);again=false;
@@ -149,8 +147,8 @@ export function createDuel(root,{gear,fx,vibrate,battle,exit}){
  }
  root.addEventListener('submit',e=>{
   e.preventDefault();const value=$('dCode').value.trim();
-  if(/^\d{6}$/.test(value))connect('join',value);
-  else{$('dError').textContent='숫자 6자리를 입력해 주세요.';$('dCode').focus()}
+  if(/^\d{4}$/.test(value))connect('join',value);
+  else{$('dError').textContent='숫자 4자리를 입력해 주세요.';$('dCode').focus()}
  });
  root.addEventListener('input',e=>{
   if(e.target.id==='dCode'){e.target.value=e.target.value.replace(/\D/g,'');$('dError').textContent=''}

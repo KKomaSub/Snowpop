@@ -2,8 +2,10 @@
 // All rates are in playfield pixels/second, angles in radians from straight up.
 export const WIDTH=432, HEIGHT=680, PADDLE_Y=607, PADDLE_W=126, PADDLE_SPEED=1080;
 export const BOSS_Y=102, BOSS_R=49, BOSS_SPEED=216, BALL_R=11, BOX_W=48, BOX_H=43;
-export const MAX_HP=14, MAX_LIVES=6, DURATION=60, MAX_ANGLE=Math.PI/3, PERFECT_RADIUS=19;
-export const BOSS_CD=6, SLED_CD=13, BOOST_TIME=3, SPIKE_DELAY=1, SPIKE_RADIUS=68;
+export const MAX_HP=13, MAX_LIVES=6, DURATION=60, MAX_ANGLE=Math.PI/3, PERFECT_RADIUS=19;
+export const GIFT_CD=4, GIFT_LIMIT=3, BOSS_NEED=3, SLED_NEED=100;
+export const BOOST_TIME=3, SPIKE_DELAY=1, SPIKE_RADIUS=68;
+const GIFT_ROWS=[220,290,360];
 const BOSS_ACCEL=900, MID=WIDTH/2, LAUNCH_Y=PADDLE_Y-BALL_R;
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 const approach=(from,to,delta)=>from+clamp(to-from,-delta,delta);
@@ -13,8 +15,8 @@ export function createMatch(){
  return {
   t:0,time:DURATION,px:MID,pt:MID,bx:MID,bt:MID,bv:0,
   hp:MAX_HP,lives:MAX_LIVES,angle:0,serve:2.5,ball:null,perfect:false,
-  boxes:[[-2,0,1],[0,0,4],[2,0,2],[-1,1,0],[1,1,3]].map(([i,j,c],id)=>({id,x:MID+i*74,y:220+j*65,c})),
-  spike:null,bossCD:0,sledCD:0,boost:0,winner:null,reason:'',events:[]
+  boxes:[],giftSeq:0,giftCD:0,bossCharge:0,sledCharge:0,
+  spike:null,boost:0,winner:null,reason:'',events:[]
  }
 }
 function cue(s,type,x,y,c){
@@ -36,14 +38,39 @@ function launch(s){
  cue(s,'serve',s.px,LAUNCH_Y)
 }
 
-// Only targets and triggers cross the trust boundary. Cooldowns and collisions stay here.
+// Both the preview and the server use the boss's current position, never a requested target.
+export function giftSpot(s){
+ if(s.giftCD>0||s.winner)return null;
+ const x=s.bx,b=s.ball;
+ for(const y of GIFT_ROWS){
+  if(s.boxes.some(g=>g.y===y&&Math.abs(x-g.x)<BOX_W+2*BALL_R))continue;
+  // Leave room for the moving ball so a gift cannot spawn directly on it.
+  if(b&&Math.abs(b.x-x)<BOX_W/2+2*BALL_R&&Math.abs(b.y-y)<BOX_H/2+2*BALL_R)continue;
+  return {x,y}
+ }
+ return null
+}
+function placeGift(s){
+ const spot=giftSpot(s);
+ if(!spot)return;
+ if(s.boxes.length>=GIFT_LIMIT)s.boxes.shift();
+ const id=s.giftSeq++,c=id%5;
+ s.boxes.push({id,...spot,c});s.giftCD=GIFT_CD;
+ cue(s,'place',spot.x,spot.y,c)
+}
+function chargeSled(s,amount=10){
+ s.sledCharge=Math.min(SLED_NEED,s.sledCharge+amount)
+}
+
+// Only targets and triggers cross the trust boundary. Meters and collisions stay here.
 export function input(s,role,action){
  if(s.winner||!action||typeof action!=='object')return;
  const {x,angle,launch:fire,skill}=action;
  if(role==='boss'){
   if(Number.isFinite(x))s.bt=clamp(x,BOSS_R,WIDTH-BOSS_R);
-  if(skill===true&&!s.bossCD&&s.ball){
-   s.spike={x:s.px,wait:SPIKE_DELAY};s.bossCD=BOSS_CD;
+  if(action.gift===true)placeGift(s);
+  if(skill===true&&s.bossCharge>=BOSS_NEED&&s.ball&&!s.spike){
+   s.spike={x:s.px,wait:SPIKE_DELAY};s.bossCharge=0;
    cue(s,'cast',s.bx,BOSS_Y)
   }
  }else if(role==='sled'){
@@ -52,8 +79,8 @@ export function input(s,role,action){
    if(Number.isFinite(angle))s.angle=clamp(angle,-MAX_ANGLE,MAX_ANGLE);
    if(fire===true)launch(s)
   }
-  if(skill===true&&!s.sledCD&&s.ball){
-   s.sledCD=SLED_CD;s.boost=BOOST_TIME;
+  if(skill===true&&s.sledCharge>=SLED_NEED&&s.ball&&!s.boost){
+   s.sledCharge=0;s.boost=BOOST_TIME;
    cue(s,'skill',s.px,PADDLE_Y)
   }
  }
@@ -67,7 +94,7 @@ function loseHeart(s){
  s.angle=Math.atan2(s.bx-s.px,LAUNCH_Y-BOSS_Y)
 }
 
-function movePlayers(s,dt){
+export function movePlayers(s,dt){
  s.px=approach(s.px,s.pt,PADDLE_SPEED*dt);
  // Limit acceleration and brake before the requested point, even on instant pointer jumps.
  const gap=s.bt-s.bx;
@@ -84,6 +111,7 @@ function movePlayers(s,dt){
 function returnBall(s,b){
  const offset=b.x-s.px;
  s.perfect=Math.abs(offset)<=PERFECT_RADIUS;
+ chargeSled(s,s.perfect?20:10);
  const aim=s.perfect||s.boost>0?Math.atan2(s.bx-b.x,LAUNCH_Y-BOSS_Y):clamp(offset/(PADDLE_W/2),-1,1)*.97;
  b.y=LAUNCH_Y;b.hit=false;heading(b,aim,speed(s));
  cue(s,s.perfect?'perfect':'bounce',b.x,PADDLE_Y)
@@ -91,6 +119,7 @@ function returnBall(s,b){
 
 function hitBoss(s,b){
  b.hit=true;s.hp--;s.perfect=false;
+ chargeSled(s);
  cue(s,'hit',s.bx,BOSS_Y);
  if(!s.hp){finish(s,'sled','ko');return}
  // Deflect down once. Glancing hits travel diagonally and a central hit avoids a static loop.
@@ -125,7 +154,8 @@ function moveBall(s,dt){
   const gapX=Math.abs(b.x-box.x)-BOX_W/2,gapY=Math.abs(b.y-box.y)-BOX_H/2;
   if(Math.hypot(Math.max(0,gapX),Math.max(0,gapY))>BALL_R)continue;
   s.boxes.splice(i,1);cue(s,'gift',box.x,box.y,box.c);
-  s.sledCD=countdown(s.sledCD,1);
+  s.bossCharge=Math.min(BOSS_NEED,s.bossCharge+1);
+  chargeSled(s);
   if(!s.boost&&!s.perfect){
    if(gapX>gapY)b.dx*=-1;
    else {b.dy*=-1;b.hit=false}
@@ -139,7 +169,7 @@ export function step(s,dt){
  if(s.winner)return;
  s.t=Math.min(DURATION,s.t+dt);s.time=DURATION-s.t;
  if(s.time<1e-7){s.t=DURATION;s.time=0;finish(s,'boss','time');return}
- s.bossCD=countdown(s.bossCD,dt);s.sledCD=countdown(s.sledCD,dt);s.boost=countdown(s.boost,dt);
+ s.giftCD=countdown(s.giftCD,dt);s.boost=countdown(s.boost,dt);
  movePlayers(s,dt);
  if(s.spike){
   s.spike.wait=countdown(s.spike.wait,dt);

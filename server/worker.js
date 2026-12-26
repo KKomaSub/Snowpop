@@ -12,15 +12,15 @@ const cosmetic=(s,fallback)=>/^[a-z]{1,16}$/.test(s||'')?s:fallback;
 export default {
  async fetch(request,env){
   const url=new URL(request.url),mode=url.pathname.slice(1);
-  if(mode==='health')return Response.json({service:'snowpop-duel',version:1});
+  if(mode==='health')return Response.json({service:'snowpop-duel',version:2});
   if(!origins.has(request.headers.get('Origin')))return new Response('Forbidden',{status:403});
   if(!['host','join','quick'].includes(mode))return new Response('Not found',{status:404});
   if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});
   let code='';
   if(mode==='join'){
    code=url.searchParams.get('code');
-   if(!/^[0-9]{6}$/.test(code))return new Response('Bad code',{status:400});
-  }else if(mode==='host')code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
+   if(!/^[0-9]{4}$/.test(code))return new Response('Bad code',{status:400});
+  }else if(mode==='host')code=String(1000+crypto.getRandomValues(new Uint32Array(1))[0]%9000);
   url.searchParams.set('code',code);
   const id=env.ROOMS.idFromName(code||'quick');
   return env.ROOMS.get(id).fetch(new Request(url,request));
@@ -111,7 +111,10 @@ export class Table {
  tick(now){
   if(this.phase!=='game')return;
   const elapsed=(now-this.started)/1000-3;
+  const oldWait=this.wait;
   this.wait=Math.max(0,-elapsed);
+  // During the countdown nothing on the field moves. Send only the digit changes.
+  if(this.wait>0&&Math.ceil(oldWait)===Math.ceil(this.wait))return;
   const s=this.state;
   // Fixed physics substeps. A delayed timer catches up without tunnelling.
   const end=Math.min(elapsed,s.t+.5);

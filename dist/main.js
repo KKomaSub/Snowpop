@@ -1,6 +1,6 @@
 import {createAudio} from './audio.js';
 import {W,SnowGame,perks} from './game.js?v=aim2';
-import {preload,Painter,snowGlobe} from './paint.js?v=aim2';
+import {preload,Painter,snowGlobe} from './paint.js?v=duel2';
 import {profile,progress,fmt,loadout,startMeter,settle,slot} from './growth.js';
 import {resultsHTML,roundRewards} from './results.js';
 import {workshop,levelPanel} from './shop.js?v=aim2';
@@ -328,7 +328,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();mu
 window.addEventListener('pagehide',updateRecord);
 function frame(now){
  const realTime=Math.max(0,(now-last)/1000),elapsed=Math.min(realTime,.095);last=now;
- snow(now/1000,!game&&!fighting);
+ if(!fighting)snow(now/1000,!game);
  if(game&&!panel.open){
   if(game.rush&&game.phase!=='ready'&&realTime>elapsed)game.time=Math.max(0,game.time-realTime+elapsed);
   acc+=elapsed;
@@ -358,10 +358,13 @@ async function enterDuel(code=''){
  main.inert=true;
  try{
   if(!duel){
-   const {createDuel}=await import('./duel.js?v=duel1');
+   const {createDuel}=await import('./duel.js?v=duel2');
    duel=createDuel($('duel'),{
     gear:()=>({skin:data.skin,pet:data.pet}),fx,vibrate,
-    battle:active=>{fighting=active;document.body.classList.toggle('playing',active);music()},
+    battle:active=>{
+     fighting=active;$('snow').hidden=active;
+     document.body.classList.toggle('playing',active);music()
+    },
     exit:()=>{online=false;main.hidden=false;button.focus({preventScroll:true})}
    })
   }
@@ -374,7 +377,7 @@ async function enterDuel(code=''){
 }
 $('versus').onclick=()=>enterDuel();
 const invite=new URLSearchParams(location.search).get('duel');
-if(/^\d{6}$/.test(invite)){
+if(/^\d{4}$/.test(invite)){
  history.replaceState(null,'',location.pathname);
  enterDuel(invite)
 }

@@ -1,21 +1,39 @@
 import {
  WIDTH as W, HEIGHT as H, PADDLE_Y as PY, PADDLE_W as PW,
  BOSS_Y as BY, BOSS_R as BR, BALL_R as R, BOX_W, BOX_H, MAX_HP,
- SPIKE_DELAY, SPIKE_RADIUS, PERFECT_RADIUS
-} from './duel-engine.js?v=duel1';
+ SPIKE_DELAY, SPIKE_RADIUS, PERFECT_RADIUS, giftSpot
+} from './duel-engine.js?v=duel2';
 
 const TAU=2*Math.PI;
 const gifts=['berry','pine','sky','plum','honey','bomb'];
 const colors=['#ff698a','#5effbd','#55dfff','#dc8aff','#ffdb4d','#ff9047'];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const images=new Map();
+const images=new Map(),tiles=new Map();
+// Only the vertical axis changes. The touch direction and artwork stay upright.
+const screenY=(y,boss)=>boss?H-y:y;
+function bitmap(width,height){
+ const tile=document.createElement('canvas');
+ tile.width=width;tile.height=height;return tile
+}
+function tile(key,w,h,paint){
+ const img=bitmap(w*2,h*2),c=img.getContext('2d');
+ c.scale(2,2);c.translate(w/2,h/2);c.lineCap='round';c.lineJoin='round';
+ paint(c);tiles.set(key,img);return img
+}
 function sprite(c,file,x,y,w,h=w){
  let img=images.get(file);
  if(!img){
   img=new Image();img.src='art/'+file;
   images.set(file,img)
  }
- if(img.naturalWidth)c.drawImage(img,x-w/2,y-h/2,w,h)
+ if(img.naturalWidth===0)return;
+ // Rasterize the sled's SVG once, instead of re-evaluating it on each bounce.
+ if(img.naturalWidth&&file.endsWith('.svg')){
+  const sled=bitmap(2*w,Math.ceil(2*h));
+  sled.getContext('2d').drawImage(img,0,0,sled.width,sled.height);
+  images.set(file,sled);img=sled
+ }
+ c.drawImage(img,x-w/2,y-h/2,w,h)
 }
 function circle(c,x,y,r,fill){
  c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=fill;c.fill()
@@ -26,10 +44,14 @@ function stroke(c,color,width){
 function line(c,x,y,u,v,color,width=1){
  c.beginPath();c.moveTo(x,y);c.lineTo(u,v);stroke(c,color,width)
 }
-function glow(c,x,y,r,color){
+function gradient(c,x,y,r,color){
  const light=c.createRadialGradient(x,y,0,x,y,r);
  light.addColorStop(0,color);light.addColorStop(1,color.slice(0,7)+'00');
  c.fillStyle=light;c.fillRect(x-r,y-r,2*r,2*r)
+}
+function glow(c,x,y,r,color){
+ const img=tiles.get(color)||tile(color,64,64,ctx=>gradient(ctx,0,0,32,color));
+ c.drawImage(img,x-r,y-r,r*2,r*2)
 }
 function sparkle(c,x,y,r,color){
  c.beginPath();c.moveTo(x,y-r);
@@ -75,10 +97,35 @@ function rink(c){
   for(let i=0;i<5;i++){
    const x=i*19+9,y=11+6*Math.sin(i*.85);
    const col=['#ff637b','#fff59b','#4fffb9','#ffc644','#9aeaff'][i];
-   glow(c,x,y,14,col+'86');circle(c,x,y,3.6,col);circle(c,x-1,y-1,1.5,'#fff')
+   gradient(c,x,y,14,col+'86');circle(c,x,y,3.6,col);circle(c,x-1,y-1,1.5,'#fff')
   }
   c.restore()
  }
+}
+function me(c,x){
+ const badge=tiles.get('me')||tile('me',44,38,ctx=>{
+  line(ctx,-5,0,5,0,'#21205a',29);
+  line(ctx,-5,0,5,0,'#ffdf57',25);
+  ctx.beginPath();ctx.moveTo(-7,-11);ctx.lineTo(0,-18);ctx.lineTo(7,-11);
+  ctx.fillStyle='#ffdf57';ctx.fill();
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#482563';
+  ctx.font='800 17px Pop, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+  ctx.fillText('나',0,1)
+ });
+ c.drawImage(badge,x-22,H-41,44,38)
+}
+function preview(c,s){
+ if(s.giftCD||s.winner)return;
+ const spot=giftSpot(s);
+ if(!spot)return;
+ const {x,y}=spot,cy=H-y;
+ const outline=tiles.get('preview')||tile('preview',60,56,ctx=>{
+  ctx.fillStyle='#87d9ff33';ctx.fillRect(-BOX_W/2,-BOX_H/2,BOX_W,BOX_H);
+  ctx.setLineDash([5,5]);ctx.strokeStyle='#d4fff2';ctx.lineWidth=2;
+  ctx.strokeRect(-BOX_W/2,-BOX_H/2,BOX_W,BOX_H)
+ });
+ c.drawImage(outline,x-30,cy-28,60,56);
+ c.globalAlpha=.5;sprite(c,gifts[s.giftSeq%5]+'.webp',x,cy,BOX_W*.8,BOX_H*.8);c.globalAlpha=1
 }
 function arrows(c,x,y,span,t){
  const d=span+10+Math.sin(t*4)*2;
@@ -89,21 +136,29 @@ function arrows(c,x,y,span,t){
  }
 }
 function orb(c,x,y,power){
- const col=power?'#ffaf18':'#6edfff';
- glow(c,x,y,R*3,col+'dc');
- const g=c.createRadialGradient(x-R*.35,y-R*.45,1,x,y,R);
- g.addColorStop(0,'white');g.addColorStop(.56,power?'#fffabb':'#e6fcff');g.addColorStop(1,col);
- circle(c,x,y,R,g);stroke(c,'white',1.4);
- sparkle(c,x-R*.42,y-R*.42,R*.49,'white')
+ const key=power?'star':'snow',r=R*3;
+ const img=tiles.get(key)||tile(key,2*r,2*r,ctx=>{
+  const col=power?'#ffaf18':'#6edfff';
+  gradient(ctx,0,0,r,col+'dc');
+  const g=ctx.createRadialGradient(-R*.35,-R*.45,1,0,0,R);
+  g.addColorStop(0,'white');g.addColorStop(.56,power?'#fffabb':'#e6fcff');g.addColorStop(1,col);
+  circle(ctx,0,0,R,g);stroke(ctx,'white',1.4);
+  sparkle(ctx,-R*.42,-R*.42,R*.49,'white')
+ });
+ c.drawImage(img,x-r,y-r,2*r,2*r)
 }
-function warning(c,s,t){
+function warning(c,s,t,boss){
  const {x,wait}=s.spike,r=SPIKE_RADIUS;
  const progress=clamp(1-wait/SPIKE_DELAY,0,1);
  const y=PY-183;
  c.save();
- const red=c.createLinearGradient(0,y,0,PY);
- red.addColorStop(0,'#fa2b4400');red.addColorStop(.85,'#fa233956');red.addColorStop(1,'#fd253c9e');
- c.fillStyle=red;c.fillRect(x-r,y,2*r,H-y);
+ if(boss){c.translate(0,H);c.scale(1,-1)}
+ const red=tiles.get('red')||tile('red',4,H-y,ctx=>{
+  const from=-(H-y)/2,g=ctx.createLinearGradient(0,from,0,from+PY-y);
+  g.addColorStop(0,'#fa2b4400');g.addColorStop(.85,'#fa233956');g.addColorStop(1,'#fd253c9e');
+  ctx.fillStyle=g;ctx.fillRect(-2,from,4,H-y)
+ });
+ c.drawImage(red,x-r,y,2*r,H-y);
  c.setLineDash([7,7]);c.lineDashOffset=-t*32;
  for(const side of [-1,1])line(c,x+r*side,y,x+r*side,H,'#ff988b',2);
  c.setLineDash([]);
@@ -120,27 +175,43 @@ function warning(c,s,t){
  c.beginPath();c.moveTo(0,-65);c.lineTo(15,-48);c.lineTo(0,-41);c.lineTo(-15,-48);
  c.fillStyle='#ebfdff';c.fill();
  circle(c,0,-68,15,'#e72148');stroke(c,'#fff1e5',2);
- label(c,'!',0,-67,21,'white');
+ c.translate(0,-68);if(boss)c.scale(1,-1);
+ label(c,'!',0,1,21,'white');
  c.restore()
 }
 
 export class DuelArt{
  constructor(canvas){
   this.canvas=canvas;this.c=canvas.getContext('2d');
+  // An independent layer lets the compositor keep the rink between frames.
+  const wrap=document.createElement('div');
+  wrap.style.cssText='position:relative;width:100%';
+  this.ice=bitmap(1,1);this.ice.setAttribute('aria-hidden','true');
+  this.ice.style.cssText='position:absolute;inset:0;width:100%;height:100%;border-radius:17px;pointer-events:none';
+  canvas.style.position='relative';canvas.before(wrap);wrap.append(this.ice,canvas);
   this.reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  this.mobile=matchMedia('(pointer: coarse)').matches;
+  this.light=navigator.hardwareConcurrency<=4||navigator.deviceMemory<=4;
+  this.slow=0;
   this.particles=[];this.labels=[];this.rings=[];this.trail=[];
   this.bossHit=this.kick=this.flash=0;
   this.resize()
  }
  resize(){
-  const el=this.canvas,d=Math.min(2.5,window.devicePixelRatio||1);
-  el.width=Math.round((el.clientWidth||W)*d);el.height=Math.round((el.clientHeight||H)*d);
-  this.c.setTransform(el.width/W,0,0,el.height/H,0,0)
+  const el=this.canvas,scale=this.light?1.25:this.mobile?1.5:2;
+  const w=Math.round(Math.min(W*scale,(el.clientWidth||W)*Math.min(scale,window.devicePixelRatio||1)));
+  if(this.ice.width===w)return;
+  const h=Math.round(w*H/W);
+  el.width=this.ice.width=w;el.height=this.ice.height=h;
+  this.c.setTransform(w/W,0,0,h/H,0,0);
+  const ice=this.ice.getContext('2d');
+  ice.setTransform(w/W,0,0,h/H,0,0);ice.lineJoin=ice.lineCap='round';rink(ice)
  }
  effect({type,x,y,c}){
   const burst=(color,n,r)=>{
    if(r)this.rings.push({x,y,r,color,age:0});
-   for(let i=0;i<(this.reduce?n/4:n)&&this.particles.length<128;i++){
+   const count=Math.ceil(n*(this.reduce?.18:this.light?.4:this.mobile?.6:1));
+   for(let i=0;i<count&&this.particles.length<(this.light?28:this.mobile?40:80);i++){
     const a=TAU*Math.random(),v=(70+Math.random()*155)*(r>44?1:.62);
     this.particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-45,
      size:2+5*Math.random(),age:0,life:.23+.33*Math.random(),color:i%3?color:'#fff',star:i%4===0})
@@ -148,6 +219,7 @@ export class DuelArt{
   };
   const text=(msg,yPos,color)=>this.labels.push({msg,x:clamp(x,65,W-65),y:yPos,color,age:0});
   switch(type){
+   case 'place':burst('#9affda',8,32);break;
    case 'cast':burst('#ff727e',8,28);break;
    case 'strike':burst('#80f3ff',28,SPIKE_RADIUS);break;
    case 'hit':
@@ -162,28 +234,32 @@ export class DuelArt{
    case 'serve':this.trail.length=0;burst('#a4f6ff',8,0);break;
   }
  }
- actors(c,s,role,t){
+ actors(c,s,boss,t){
   const bx=s.bx,px=s.px;
+  const by=screenY(BY,boss),py=screenY(PY,boss),side=boss?-1:1;
   const hit=this.reduce?0:Math.sin(this.bossHit/.22*Math.PI);
   const k=this.reduce?0:Math.sin(this.kick/.15*Math.PI);
-  glow(c,bx,BY,BR*1.94,this.bossHit?'#fff489dc':s.spike?'#ff426bde':'#aa6aff99');
-  c.save();c.translate(bx,BY-3+Math.sin(t*3)*1.8);
+  glow(c,bx,by,BR*1.94,this.bossHit?'#fff489dc':s.spike?'#ff426bde':'#aa6aff99');
+  c.save();c.translate(bx,by-3+Math.sin(t*3)*1.8);
   c.rotate(this.reduce?0:Math.sin(t*3.5)*.05+clamp((s.bv||0)/2000,-.12,.12));
   c.scale(1+.1*hit,1-.09*hit);
   sprite(c,'boss.webp',0,0,BR*2.51);c.restore();
-  const barY=BY-BR*1.32-7;
-  line(c,bx-40,barY,bx+40,barY,'#091e62',9);
-  if(s.hp>0)line(c,bx-39,barY,bx-39+78*s.hp/MAX_HP,barY,'#ff5171',5);
-  if(role==='boss')arrows(c,bx,BY,BR,t);
-  if(s.boost>0)glow(c,px,PY+14,85,'#ffb71dba');
-  c.save();c.translate(px,PY+k*4);c.scale(1+k*.04,1-k*.18);
-  sprite(c,(s.skin||'sled')+'.svg',0,PW/8,PW,PW/4);
+  if(!boss){
+   const barY=by-BR*1.32-7;
+   line(c,bx-40,barY,bx+40,barY,'#091e62',9);
+   if(s.hp>0)line(c,bx-39,barY,bx-39+78*s.hp/MAX_HP,barY,'#ff5171',5)
+  }
+  if(s.boost>0)glow(c,px,py+side*14,85,'#ffb71dba');
+  c.save();c.translate(px,py+side*k*4);c.scale(1+k*.04,1-k*.18);
+  sprite(c,(s.skin||'sled')+'.svg',0,side*PW/8,PW,PW/4);
   line(c,-PERFECT_RADIUS,0,PERFECT_RADIUS,0,'#fff1a5',3);
   c.restore();
-  if(role==='sled')arrows(c,px,PY+10,PW/2,t);
-  sprite(c,'pet-'+(s.pet||'bunny')+'.webp',px-PW*.25,PY+48+Math.sin(t*4)*2,36)
+  sprite(c,'pet-'+(s.pet||'bunny')+'.webp',px-PW*.34,py+side*48+Math.sin(t*4)*2,36);
+  const local=boss?bx:px;
+  arrows(c,local,boss?by:py+10,boss?BR:PW/2,t);
+  me(c,local)
  }
- serve(c,s,t){
+ serve(c,s,t,boss){
   const x=s.px,y=PY-R,dx=Math.sin(s.angle),dy=-Math.cos(s.angle);
   // Trace the initial line only. The boss can still dodge after launch.
   for(let d=20+(t*37)%15;d<(s.boost>0?156:520);d+=15){
@@ -192,18 +268,19 @@ export class DuelArt{
    else if(u>W-R)u=2*(W-R)-u;
    if(u<R||u>W-R||v<R||Math.hypot(u-s.bx,v-BY)<BR+R)break;
    if(!s.boost&&s.boxes.some(b=>Math.abs(u-b.x)<BOX_W/2+R&&Math.abs(v-b.y)<BOX_H/2+R))break;
-   circle(c,u,v,4.4,'#0e2556aa');circle(c,u,v,3,d<125?'#fff':'#ffe573')
+   const cy=screenY(v,boss);
+   circle(c,u,cy,4.4,'#0e2556aa');circle(c,u,cy,3,d<125?'#fff':'#ffe573')
   }
   if(s.t>0){
-   const cx=clamp(x+(dx>0?-46:46),24,W-24),cy=y-47;
+   const cx=clamp(x+(dx>0?-46:46),24,W-24),cy=screenY(y-47,boss);
    const seconds=Math.ceil(s.serve),remaining=1+s.serve-seconds;
    circle(c,cx,cy,18,'#0c2367e6');stroke(c,'#6489c5',2);
    c.beginPath();c.arc(cx,cy,18,-Math.PI/2,TAU*remaining-Math.PI/2);stroke(c,'#ffdc5c',3);
    label(c,seconds,cx,cy+1,19,'#fff391')
   }
  }
- ball(c,s,dt){
-  const {x,y}=s.ball,power=s.boost>0||s.perfect;
+ ball(c,s,dt,boss){
+  const x=s.ball.x,y=screenY(s.ball.y,boss),power=s.boost>0||s.perfect;
   const life=this.reduce?.045:.105;
   for(const p of this.trail){
    p.age+=dt;
@@ -215,50 +292,56 @@ export class DuelArt{
   this.trail.push({x,y,age:0});
   orb(c,x,y,power)
  }
- particlesAndText(c,dt){
+ particlesAndText(c,dt,boss){
   for(let i=this.rings.length-1;i>=0;i--){
    const p=this.rings[i],f=(p.age+=dt)/.3;
    if(f>=1){this.rings.splice(i,1);continue}
    c.globalAlpha=1-f;
-   c.beginPath();c.arc(p.x,p.y,p.r*(1-(1-f)**3),0,TAU);stroke(c,p.color,4*(1-f))
+   c.beginPath();c.arc(p.x,screenY(p.y,boss),p.r*(1-(1-f)**3),0,TAU);stroke(c,p.color,4*(1-f))
   }
   for(let i=this.particles.length-1;i>=0;i--){
    const p=this.particles[i],f=1-(p.age+=dt)/p.life;
    if(f<=0){this.particles.splice(i,1);continue}
    p.x+=p.vx*dt;p.vy+=dt*390;p.y+=p.vy*dt;c.globalAlpha=Math.min(1,f*3);
-   if(p.star)sparkle(c,p.x,p.y,p.size*f*2,p.color);
-   else circle(c,p.x,p.y,p.size*f*.65,p.color)
+   const y=screenY(p.y,boss);
+   if(p.star)sparkle(c,p.x,y,p.size*f*2,p.color);
+   else circle(c,p.x,y,p.size*f*.65,p.color)
   }
   for(let i=this.labels.length-1;i>=0;i--){
    const p=this.labels[i],f=(p.age+=dt)/.67;
    if(f>=1){this.labels.splice(i,1);continue}
    c.globalAlpha=Math.min(1,(1-f)*4);
-   label(c,p.msg,p.x,p.y-28*f,22,p.color)
+   label(c,p.msg,p.x,screenY(p.y,boss)-28*f,22,p.color)
   }
   c.globalAlpha=1
  }
  draw(s,role,dt=0){
-  const c=this.c,t=this.reduce?0:s.t;
+  // Lower the budget once on sustained slow frames, ignoring isolated hitches.
+  if(!this.light&&s.t>0){
+   this.slow=Math.max(0,this.slow+(dt>.029?1:-1));
+   if(this.slow>=30){this.light=true;this.resize()}
+  }
+  const c=this.c,t=this.reduce?0:s.t,boss=role==='boss';
   c.clearRect(0,0,W,H);
   c.save();c.lineCap='round';c.lineJoin='round';
-  rink(c);
   if(this.flash&&!this.reduce){
    c.globalAlpha=this.flash*.68;c.fillStyle='#ff335f';c.fillRect(0,0,W,H);c.globalAlpha=1
   }
+  if(boss)preview(c,s);
   for(const b of s.boxes){
-   const y=b.y+Math.sin(t*2+b.x)*1.2;
+   const y=screenY(b.y,boss)+Math.sin(t*2+b.x)*1.2;
    sprite(c,gifts[b.c]+'.webp',b.x,y,BOX_W,BOX_H);
    if(b.c===5)sparkle(c,b.x+10,y-BOX_H*.44,9+Math.sin(t*8)*3,'#fff586')
   }
-  if(s.spike)warning(c,s,t);
+  if(s.spike)warning(c,s,t,boss);
   const preparing=!s.ball&&s.serve>0&&!s.winner;
-  if(preparing)this.serve(c,s,t);
-  this.actors(c,s,role,t);
-  this.particlesAndText(c,dt);
-  if(s.ball)this.ball(c,s,dt);
+  if(preparing)this.serve(c,s,t,boss);
+  this.actors(c,s,boss,t);
+  this.particlesAndText(c,dt,boss);
+  if(s.ball)this.ball(c,s,dt,boss);
   else{
    this.trail.length=0;
-   if(preparing)orb(c,s.px,PY-R,s.boost>0)
+   if(preparing)orb(c,s.px,screenY(PY-R,boss),s.boost>0)
   }
   for(const key of ['bossHit','kick','flash'])this[key]=Math.max(0,this[key]-dt);
   c.restore()
