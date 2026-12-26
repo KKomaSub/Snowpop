@@ -37,11 +37,12 @@ function best(){
  document.querySelector('[data-shop=pets]').classList.toggle('new',data.freshPet);
 }
 persist();best();
+let online=false,fighting=false;
 let game=null,draw=null,modal='',pointer=null,acc=0,last=0,marks,scoreKey,lifeKey,stageKey,skillKey,saveClock=0;
 const audio=createAudio({
  menu:$('menuLoop'),
  enabled:()=>data.sound,
- track:()=>document.hidden||modal==='pause'?null:game&&modal!=='over'?'music':'home',
+ track:()=>document.hidden||modal==='pause'?null:(fighting||game&&modal!=='over')?'music':'home',
  refresh:audioUI
 });
 const {fx,sync:music,start:initSound}=audio;
@@ -300,7 +301,7 @@ function endTouch(e){
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])play.addEventListener(event,endTouch);
 window.addEventListener('keydown',e=>{
- if(panel.open)return;
+ if(panel.open||online)return;
  if(!game){
   if(['Space','Enter'].includes(e.code)&&!e.repeat&&document.activeElement.tagName!=='BUTTON'){
    e.preventDefault();start('arcade');
@@ -327,7 +328,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();mu
 window.addEventListener('pagehide',updateRecord);
 function frame(now){
  const realTime=Math.max(0,(now-last)/1000),elapsed=Math.min(realTime,.095);last=now;
- snow(now/1000,!game);
+ snow(now/1000,!game&&!fighting);
  if(game&&!panel.open){
   if(game.rush&&game.phase!=='ready'&&realTime>elapsed)game.time=Math.max(0,game.time-realTime+elapsed);
   acc+=elapsed;
@@ -347,3 +348,33 @@ function frame(now){
 }
 preload.then(()=>{if(draw)draw.draw(0)});
 requestAnimationFrame(frame);
+
+// Keep matchmaking independent from local saves and solo play.
+let duel;
+async function enterDuel(code=''){
+ if(online||game||panel.open)return;
+ online=true;
+ const button=$('versus');
+ main.inert=true;
+ try{
+  if(!duel){
+   const {createDuel}=await import('./duel.js?v=duel1');
+   duel=createDuel($('duel'),{
+    gear:()=>({skin:data.skin,pet:data.pet}),fx,vibrate,
+    battle:active=>{fighting=active;document.body.classList.toggle('playing',active);music()},
+    exit:()=>{online=false;main.hidden=false;button.focus({preventScroll:true})}
+   })
+  }
+  main.hidden=true;duel.open(code)
+ }catch{
+  online=false;main.hidden=false;$('duel').hidden=true;
+  const toast=$('toast');toast.textContent='대결을 불러오지 못했어요. 새로고침해 주세요.';toast.hidden=false;
+  setTimeout(()=>toast.hidden=true,3200)
+ }finally{main.inert=false}
+}
+$('versus').onclick=()=>enterDuel();
+const invite=new URLSearchParams(location.search).get('duel');
+if(/^\d{6}$/.test(invite)){
+ history.replaceState(null,'',location.pathname);
+ enterDuel(invite)
+}
