@@ -358,7 +358,7 @@ async function enterDuel(code=''){
  main.inert=true;
  try{
   if(!duel){
-   const {createDuel}=await import('./duel.js?v=duel2');
+   const {createDuel}=await import('./duel.js?v=duel3');
    duel=createDuel($('duel'),{
     gear:()=>({skin:data.skin,pet:data.pet}),fx,vibrate,
     battle:active=>{

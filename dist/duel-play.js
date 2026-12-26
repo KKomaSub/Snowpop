@@ -1,16 +1,15 @@
-import {DuelArt} from './duel-art.js?v=duel2';
-import {DuelMotion} from './duel-motion.js?v=duel2';
+import {DuelArt} from './duel-art.js?v=duel3';
+import {DuelMotion} from './duel-motion.js?v=duel3';
 import {WIDTH,HEIGHT,PADDLE_Y,PADDLE_W,BOSS_SPEED,MAX_ANGLE,
- BALL_R,BOSS_R,MAX_HP,MAX_LIVES,DURATION,BOSS_NEED,SLED_NEED,giftSpot} from './duel-engine.js?v=duel2';
+ BALL_R,BOSS_R,MAX_HP,MAX_LIVES,DURATION,BOSS_NEED,SLED_NEED,GIFT_BATCH,GIFT_CD,giftSpots} from './duel-engine.js?v=duel3';
 
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
-const audio={hit:'boom',lost:'fall',gift:'pop',place:'pop',cast:'swish',strike:'boom',skill:'reward',perfect:'reward',serve:'swish',bounce:'bounce'};
-const iceIcon='<svg class="dIce" aria-hidden="true" viewBox="0 0 36 36"><path d="M18 34 5 13 12 3h12l7 10Z" fill="#62dafa" stroke="#e9ffff" stroke-width="2" stroke-linejoin="round"/><path d="m18 34 2-19 11-2Z" fill="#2e8bde"/><path d="M18 34 5 13l7-10 1 11Z" fill="#b8fbff"/><path d="m12 3 8 12 4-12Z" fill="#fff"/><path fill="#fff" d="m5 17 1 4 4 1-4 1-1 4-1-4-4-1 4-1Zm25-16 1 3 4 1-4 1-1 4-1-4-4-1 4-1Z"/></svg>';
+const audio={hit:'boom',lost:'fall',gift:'pop',burst:'boom',defuse:'reward',place:'pop',cast:'swish',strike:'boom',skill:'reward',perfect:'reward',serve:'swish',bounce:'bounce'};
 const setText=(element,value)=>{if(element.textContent!==String(value))element.textContent=value};
 const disable=(button,off)=>{if(button.disabled!==off)button.disabled=off};
 
 export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
- const boss=role==='boss',ability=boss?'얼음 기둥':'별빛 유도';
+ const boss=role==='boss',ability=boss?'선물 폭격':'연쇄 폭발';
  const $=id=>root.querySelector('#'+id);
  const status=(snowman)=>{
   const mine=snowman===boss;
@@ -28,9 +27,9 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
    </div>
    <canvas id="dField" tabindex="0" aria-label="${boss?'내 눈사람 보스, 좌우로 피하기':'내 썰매, 조준하고 놓아 발사, 좌우로 받아치기'}"></canvas>
    <div class="dBottom">
-    ${boss?`<button id="dGift" class="dMove" disabled><img src="art/berry.webp" alt=""><span id="dGiftLabel">선물 놓기</span></button>`:'<span id="dTip">조준 후 놓기</span>'}
+    ${boss?`<button id="dGift" class="dMove" disabled><img src="art/berry.webp" alt=""><span id="dGiftLabel">선물 ×${GIFT_BATCH}</span><i id="dReload"></i></button>`:'<span id="dTip">조준 후 놓기</span>'}
     <button id="dPower" class="dMove" disabled>
-     ${boss?iceIcon:'<img src="art/star.webp" alt="">'}
+     <img src="art/${boss?'bomb':'star'}.webp" alt="">
      <span class="dAbility"><span>${ability} <small id="dCharge"></small></span><span class="dGauge"><i id="dFill"></i></span></span>
     </button>
    </div>
@@ -39,10 +38,11 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
    <div id="dQuit" hidden><b>대결을 나갈까요?</b><p>나가면 기권패로 처리돼요.</p><div class="dPairActions"><button class="dSecondary" id="dOut">나가기</button><button class="dQuick" id="dStay">계속하기</button></div></div>
   </div></div>`;
  const field=$('dField'),power=$('dPower'),prompt=$('dQuit'),count=$('dCount'),tip=$('dTip'),charge=$('dCharge'),fill=$('dFill');
- const gift=$('dGift'),giftLabel=$('dGiftLabel'),lost=$('dLost');
+ const gift=$('dGift'),giftLabel=$('dGiftLabel'),reload=$('dReload'),lost=$('dLost');
  const motion=new DuelMotion(role),art=new DuelArt(field),keys=new Set(),abort=new AbortController();
  const listen=(target,type,fn)=>target.addEventListener(type,fn,{signal:abort.signal});
  let raf,last=performance.now(),received=last,state=null,wait=3;
+ let giftPointer=null,placedAt=-Infinity;
  let pointer=null,aim=false,angle=null,target=null,dirty=false,sent=0;
  const aiming=()=>!boss&&!state?.ball;
  const active=()=>state&&!wait&&!state.winner&&prompt.hidden;
@@ -64,7 +64,7 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
    setAngle(Math.atan2(x-state.px,Math.max(65,PADDLE_Y-BALL_R-y)))
   }else if(!aiming())move(x)
  }
- function clear(){pointer=null;aim=false;keys.clear();dirty=false;target=null}
+ function clear(){pointer=null;giftPointer=null;aim=false;keys.clear();dirty=false;target=null}
  function confirmExit(){
   clear();prompt.hidden=!prompt.hidden;
   if(prompt.hidden)field.focus({preventScroll:true});
@@ -77,7 +77,12 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
   field.focus({preventScroll:true})
  }
  const skill=()=>trigger(power,{skill:true});
- const place=()=>trigger(gift,{gift:true});
+ function place(){
+  if(!active()||!boss||state.giftCD||!giftSpots(state).length)return;
+  const now=performance.now();
+  if(now-placedAt<350)return;
+  placedAt=now;trigger(gift,{gift:true})
+ }
  // A second finger can fire while the first keeps dragging the character.
  function bindMove(button,fire){
   listen(button,'pointerdown',e=>{
@@ -87,7 +92,17 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
   listen(button,'click',e=>{if(e.detail===0)fire()})
  }
  bindMove(power,skill);
- if(gift)bindMove(gift,place);
+ if(gift){
+  // Keep pointer capture during reload so holding works alongside a drag.
+  listen(gift,'pointerdown',e=>{
+   if(!active()||giftPointer!==null||e.button!==0)return;
+   e.preventDefault();giftPointer=e.pointerId;gift.setPointerCapture(giftPointer);place()
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])listen(gift,type,e=>{
+   if(e.pointerId===giftPointer)giftPointer=null
+  });
+  listen(gift,'click',e=>{if(e.detail===0)place()})
+ }
  listen(field,'pointerdown',e=>{
   if(!active()||pointer!==null||e.button!==0)return;
   e.preventDefault();field.focus({preventScroll:true});pointer=e.pointerId;
@@ -112,7 +127,7 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
   if(!active()||!['ArrowLeft','ArrowRight','KeyA','KeyD','KeyX','Space','Enter'].includes(e.code))return;
   if(e.target.tagName==='BUTTON'&&['Space','Enter'].includes(e.code))return;
   e.preventDefault();if(e.repeat)return;
-  if(boss&&e.code==='Space')place();
+  if(boss&&e.code==='Space'){keys.add(e.code);place()}
   else if(e.code==='KeyX'||e.code==='Space'||e.code==='Enter'){
    if(aiming()&&e.code!=='KeyX')flush(performance.now(),{launch:true});
    else skill()
@@ -123,27 +138,32 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
  resize.observe(field);field.focus({preventScroll:true});
  function meters(prev){
   const n=boss?state.bossCharge:state.sledCharge,max=boss?BOSS_NEED:SLED_NEED;
-  const casting=boss?!!state.spike:state.boost>0;
-  const ready=n>=max&&!!state.ball&&!casting&&!wait;
+  const casting=boss?!!state.volley:state.boost>0;
+  const ready=n>=max&&!!state.ball&&state.boxes.length>0&&!casting&&!wait;
   disable(power,!ready);
-  const caption=casting?'발동 중':ready?'사용':n>=max?'발사 대기':boss?n+'/'+max:n+'%';
+  const caption=casting?'발동 중':ready?'사용':n>=max?(state.ball?'상자 대기':'발사 대기'):boss?n+'/'+max:n+'%';
   setText(charge,caption);
   if(!prev||n!==(boss?prev.bossCharge:prev.sledCharge)){
    fill.style.transform='scaleX('+n/max+')';
    if(n>=max){vibrate(16);fx('reward',.38,1.5)}
   }
   if(boss){
-   const available=!!giftSpot(state);
-   disable(gift,!!wait||!available);
-   setText(giftLabel,state.giftCD>0?Math.ceil(state.giftCD)+'초':available?'선물 놓기':'옆으로 이동')
+   const spots=giftSpots(state);
+   disable(gift,!!wait);
+   gift.classList.toggle('charging',!spots.length);
+   const held=giftPointer!==null||keys.has('Space');
+   setText(giftLabel,state.giftCD>0?(held?'연속 배치':'충전 중'):spots.length?'선물 ×'+spots.length:'자리 대기');
+   if(state.giftCD!==prev?.giftCD)reload.style.transform='scaleX('+(1-state.giftCD/GIFT_CD)+')';
+   if(held&&spots.length)place()
   }else{
-   setText(tip,state.spike?'빨간 곳 피하기':aiming()?'조준 후 놓기':ready?'스킬 준비 완료':'받아쳐서 충전');
-   tip.classList.toggle('urgent',!!state.spike)
+   setText(tip,state.volley?'피하거나 요격!':aiming()?'조준 후 놓기':casting?'선물 관통!':ready?'스킬 준비 완료':'선물로 충전');
+   tip.classList.toggle('urgent',!!state.volley)
   }
  }
  function receive(m){
   const previous=state;
   state=m.s;received=performance.now();
+  state.boxes??=previous?.boxes??[];
   motion.receive(state,received);
   if(!!previous?.ball!==!!state.ball&&!boss){
    angle=null;aim=false;target=state.pt;dirty=false;keys.clear()
@@ -153,9 +173,12 @@ export function playDuel(root,{role,gear,fx,vibrate,quit,control}){
    fx('pop',.42,m.wait?1.2:1.68)
   }
   wait=m.wait;
+  let popped=0;
   for(const e of state.events){
    art.effect(e);
-   if(audio[e.type])fx(audio[e.type],.47,e.type==='perfect'?1.4:1);
+   if(e.type==='gift')popped++;
+   if(audio[e.type])fx(audio[e.type],e.type==='burst'?.56:.47,e.type==='perfect'?1.4:e.type==='burst'?.95+e.c*.08:1);
+   if(e.type==='burst'&&popped>2)vibrate(22);
    if(e.type==='perfect'||e.type==='hit'||e.type==='lost')vibrate(18)
   }
   if(state.hp!==previous?.hp){$('dHP').textContent=state.hp;$('dBar').style.width=100*state.hp/MAX_HP+'%'}

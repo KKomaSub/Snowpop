@@ -53,19 +53,19 @@ test('both ready, three second countdown, authoritative actions and identical ev
  assert.equal(s.angle,MAX_ANGLE);
  assert.ok(s.ball);
  a.receive({type:'input',round:1,skill:true});
- assert.equal(s.spike,null);
+ assert.equal(s.volley,null);
  b.receive({type:'input',round:1,gift:true,skill:true,sledCharge:100});
  assert.equal(s.boost,0);
- assert.equal(s.boxes.length,0);
+ assert.equal(s.boxes.length,9);
  a.receive({type:'input',round:1,gift:true,bossCharge:BOSS_NEED});
- assert.equal(s.boxes.length,1);
+ assert.equal(s.boxes.length,12);
  assert.equal(s.bossCharge,0);
  s.bossCharge=BOSS_NEED;
  a.receive({type:'input',round:1,skill:true});
- assert.ok(s.spike);
+ assert.equal(s.volley.drops.length,3);
  table.tick(table.started+3040);
  assert.deepEqual(a.last('frame'),b.last('frame'));
- assert.equal(b.last('frame').s.boxes.length,1);
+ assert.equal(b.last('frame').s.boxes.length,9);
  assert.equal(b.last('frame').s.bossCharge,0);
  assert.ok(a.last('frame').s.events.some(e=>e.type==='cast'));
  assert.equal(s.events.length,0);
@@ -167,4 +167,24 @@ test('room code routing, full rooms, late joins and independent quick matches',a
  first.receive({type:'leave'});
  assert.ok(second.closed);
  assert.equal(third.closed,undefined);
+});
+
+test('both clients can reuse unchanged gift layouts, with a full grid on rotation and rematch',t=>{
+ const {a,b,table}=pair(t);
+ for(const p of table.players)p.delta=true;
+ b.receive({type:'ready'});
+ assert.equal(a.last('frame').s.boxes.length,9);
+ table.tick(table.started+3000);
+ assert.ok(!('boxes' in b.last('frame').s));
+ for(let k=0;k<5;k++){
+  table.state.giftCD=0;
+  a.receive({type:'input',round:1,gift:true});
+  table.tick(table.started+3040+k*40);
+  assert.equal(b.last('frame').s.boxes.at(-1).id,11+k*3);
+  assert.deepEqual(a.last('frame'),b.last('frame'))
+ }
+ table.finish('boss','time');
+ for(const user of [a,b])user.receive({type:'again',round:1});
+ assert.equal(a.last('frame').s.boxes.length,9);
+ assert.equal(a.last('frame').s.volley,null)
 });

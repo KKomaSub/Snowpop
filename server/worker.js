@@ -12,7 +12,7 @@ const cosmetic=(s,fallback)=>/^[a-z]{1,16}$/.test(s||'')?s:fallback;
 export default {
  async fetch(request,env){
   const url=new URL(request.url),mode=url.pathname.slice(1);
-  if(mode==='health')return Response.json({service:'snowpop-duel',version:2});
+  if(mode==='health')return Response.json({service:'snowpop-duel',version:3});
   if(!origins.has(request.headers.get('Origin')))return new Response('Forbidden',{status:403});
   if(!['host','join','quick'].includes(mode))return new Response('Not found',{status:404});
   if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});
@@ -46,7 +46,7 @@ export class Arena {
   }
   const role=table.players.length?other(table.players[0].role):
    quick?(Math.random()<.5?'sled':'boss'):(q.get('role')==='boss'?'boss':'sled');
-  table.add(server,role,cosmetic(q.get('skin'),'sled'),cosmetic(q.get('pet'),'bunny'));
+  table.add(server,role,cosmetic(q.get('skin'),'sled'),cosmetic(q.get('pet'),'bunny'),q.get('v')==='3');
   if(quick&&table.players.length===2)this.waiting=null;
   return reply
  }
@@ -58,8 +58,8 @@ export class Table {
   this.phase='room';this.changed=Date.now();
   this.heartbeat=setInterval(()=>this.check(),5000);
  }
- add(socket,role,skin,pet){
-  const p={socket,role,skin,pet,ready:false,again:false,wins:0,last:Date.now(),bucket:0,count:0};
+ add(socket,role,skin,pet,delta=false){
+  const p={socket,role,skin,pet,delta,ready:false,again:false,wins:0,last:Date.now(),bucket:0,count:0};
   this.players.push(p);
   socket.addEventListener('message',e=>this.message(p,e.data));
   for(const event of ['close','error'])socket.addEventListener(event,()=>this.leave(p));
@@ -100,6 +100,7 @@ export class Table {
  start(){
   this.phase='game';this.round++;
   this.state=createMatch();this.wait=3;
+  this.boardSeq=-1;this.delta=this.players.every(p=>p.delta);
   const {skin,pet}=this.players.find(o=>o.role==='sled');
   for(const p of this.players){
    p.again=false;
@@ -124,7 +125,12 @@ export class Table {
  }
  frame(){
   const s=this.state;
-  const data=JSON.stringify({type:'frame',wait:this.wait,s},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v);
+  // The ordered socket already has the previous static grid. An insertion always
+  // advances giftSeq, and a removal without an insertion changes the count.
+  const unchanged=this.delta&&s.giftSeq===this.boardSeq&&s.boxes.length===this.boardCount;
+  this.boardSeq=s.giftSeq;this.boardCount=s.boxes.length;
+  const frame=unchanged?{...s,boxes:undefined}:s;
+  const data=JSON.stringify({type:'frame',wait:this.wait,s:frame},(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v);
   for(const p of this.players)try{p.socket.send(data)}catch{}
   s.events.length=0
  }

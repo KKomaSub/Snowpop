@@ -1,4 +1,4 @@
-import {WIDTH,HEIGHT,BALL_R,BOSS_R,PADDLE_W,PADDLE_Y,movePlayers} from './duel-engine.js?v=duel2';
+import {WIDTH,HEIGHT,BALL_R,BOSS_R,DROP_SPEED,PADDLE_W,PADDLE_Y,movePlayers} from './duel-engine.js?v=duel3';
 
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 
@@ -40,6 +40,9 @@ export class DuelMotion {
     const y=clamp(b.y+b.dy*delta,BALL_R,b.y<=PADDLE_Y-BALL_R?PADDLE_Y-BALL_R:HEIGHT+BALL_R);
     frame.ball={...b,x,y}
    }
+  }
+  if(s.volley&&!s.volley.wait){
+   frame.volley={wait:0,drops:s.volley.drops.map(d=>({x:d.x,y:Math.min(PADDLE_Y,d.y+delta*DROP_SPEED)}))}
   }
   // Touch and keyboard move our character immediately with the same speed/acceleration caps.
   a.pt=this.boss||!s.ball?s.pt:clamp(target??s.pt,PADDLE_W/2,WIDTH-PADDLE_W/2);
