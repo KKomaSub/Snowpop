@@ -1,4 +1,4 @@
-import {W,R,clamp} from './game.js?v=aim2';
+import {W,R,clamp} from './game.js';
 import {sleds,pets} from './growth.js';
 const names=['berry','pine','sky','plum','honey','bomb','boss','star','heart'];
 const sources=Object.fromEntries(names.map(n=>[n,'art/'+n+'.webp']));

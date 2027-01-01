@@ -1,133 +1,83 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
- createMatch,step,input,WIDTH,PADDLE_Y,PADDLE_W,BOSS_Y,BOSS_R,BALL_R,DURATION,
- DROP_SPEED,DROP_RADIUS,BOSS_NEED,SLED_NEED,GIFT_LIMIT,GIFT_CD,GIFT_BATCH
-} from '../dist/duel-engine.js';
+import {Race,HZ,STAGES,DURATION} from '../dist/duel-engine.js';
+import {W,R} from '../dist/game.js';
 
-const dt=1/120;
-const clampX=x=>Math.max(PADDLE_W/2,Math.min(WIDTH-PADDLE_W/2,x));
-
-// Try the nearest safe opening without giving up the return unnecessarily.
-// A missed warning is a missed warning for the entire volley, not one frame.
-function avoidGifts(x,volley){
- const danger=volley.drops.filter(d=>volley.wait+(PADDLE_Y-d.y)/DROP_SPEED<.68);
- if(!danger.length)return x;
- let best,dist=Infinity;
- for(const gap of [9,2]){
-  for(const drop of danger)for(const dir of [-1,1]){
-   const next=clampX(drop.x+dir*(DROP_RADIUS+gap));
-   if(Math.abs(next-x)>=dist||danger.some(d=>Math.abs(next-d.x)<=DROP_RADIUS+1))continue;
-   best=next;dist=Math.abs(next-x)
-  }
-  if(best!==undefined)break
+// Estimate the next catch from the balls on screen, without looking ahead at collisions.
+function interception(g,lead,error){
+ let left=Infinity,x;
+ for(const b of g.balls){
+  if(b.dy<=0||b.y>g.py-R)continue;
+  const speed=g.speed*(g.fire>0?1.19:b.pierce>0?1.15:1);
+  const dt=(g.py-R-b.y)/(b.dy*speed);
+  if(dt>=left)continue;
+  left=dt;
+  x=b.x+Math.min(dt,lead)*b.dx*speed;
+  if(x<R)x=2*R-x;
+  if(x>W-R)x=2*(W-R)-x
  }
- return dist<Infinity&&danger.some(d=>Math.abs(x-d.x)<=DROP_RADIUS+4)?best:x
+ if(x!==undefined)return {x:x+error}
 }
 
-// These are delayed, noisy bot inputs, not estimates of actual player win rates.
-// Each tier faces the same mix of bosses who hold placement or time it for a block.
-function duel(tier,seed,hold,stats){
- const s=createMatch(),queued=[];
+function play(seed,controls){
+ const race=new Race(seed),pending=[];
+ seed^=0x56789abc;
  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
- const [delay,period,error,lead,evade]=[
-  [28,20,35,.07,.67],[20,13,25,.11,.85],[15,10,17,.14,.95]
- ][tier];
- let nextS=0,nextB=0,dodge;
- const initial=s.giftSeq;
- let previousPlacement=-Infinity,placed=0;
- for(let k=0;k<DURATION*120&&!s.winner;k++){
-  const b=s.ball;
-  if(k>=nextS){
-   let x,skill=false,angle,launch=false;
-   if(!b){
-    angle=Math.atan2(s.bx-s.px+(rand()-.5)*130,PADDLE_Y-BOSS_Y);
-    launch=s.serve<1.1-rand()*.6;
-   }else{
-    skill=s.sledCharge===SLED_NEED&&!s.boost&&s.boxes.length>0&&rand()<[.16,.45,.9][tier]&&(tier<2||b.dy<0&&b.y>225);
-    if(b.dy>0){
-     const remaining=(PADDLE_Y-BALL_R-b.y)/b.dy;
-     x=b.x+b.dx*Math.max(0,Math.min(remaining,lead))+(rand()*2-1)*error;
-     if(x<BALL_R)x=2*BALL_R-x;
-     if(x>WIDTH-BALL_R)x=2*(WIDTH-BALL_R)-x
-    }
-    if(s.volley){
-     dodge??=rand()<evade;
-     if(dodge)x=avoidGifts(clampX(x??s.px),s.volley)
-    }else dodge=undefined
-   }
-   queued.push([k+delay,'sled',{x,skill,angle,launch}]);
-   nextS=k+Math.round(period*(rand()*.5+.75))
+ let aimTicks=0;
+ for(let i=0;i<HZ*DURATION;i++){
+  const g=race.game;
+  aimTicks=g.canAim?aimTicks+1:0;
+  if(controls?.manual&&aimTicks===Math.round(HZ*.52)){
+   const target=g.boss??g.boxes.find(b=>b.c===5)??g.boxes[0];
+   const angle=Math.atan2(target.x-g.px+(rand()-.5)*40,g.launchY-target.y);
+   pending.push({at:i+controls.delay,move:{launch:true,angle}})
   }
-  // Holding the button makes a new request on the first ready snapshot.
-  if(hold&&k%5===0&&!s.giftCD)queued.push([k+19,'boss',{gift:true}]);
-  if(k>=nextB){
-   let x=s.bt,skill=false,gift=!hold&&!b&&!s.giftCD;
-   if(b){
-    if(b.dy<0&&rand()<.93){
-     const aim=b.x+b.dx*.32;
-     x=aim<s.bx-18?WIDTH:aim>s.bx+18?0:s.bv<0?0:WIDTH
-    }else x=rand()*(WIDTH-2*BOSS_R)+BOSS_R;
-    const incoming=b.dy<0&&b.y>330&&Math.abs(b.x+b.dx*.42-s.bx)<80;
-    gift=!hold&&!s.giftCD&&(incoming||rand()<.22);
-    skill=s.bossCharge===BOSS_NEED&&!s.volley&&((b.dy>0&&b.y<235)||rand()<.12)
-   }
-   queued.push([k+19,'boss',{x,skill,gift}]);
-   nextB=k+Math.round(22*(rand()*.5+.75))
+  if(controls&&i%controls.period===0&&g.phase==='live'){
+   const move=interception(g,controls.lead,(2*rand()-1)*controls.error);
+   if(move)pending.push({at:i+controls.delay,move})
   }
-  for(let i=queued.length-1;i>=0;i--)if(queued[i][0]===k){
-   const [,role,command]=queued.splice(i,1)[0];
-   const {boost,volley,giftSeq}=s;
-   input(s,role,command);
-   if(s.giftSeq!==giftSeq){
-    assert.ok(s.t-previousPlacement+1e-6>=GIFT_CD);
-    assert.ok(s.giftSeq-giftSeq<=GIFT_BATCH&&s.boxes.length<=GIFT_LIMIT);
-    placed+=s.giftSeq-giftSeq;previousPlacement=s.t
-   }
-   if(!volley&&s.volley)stats.volleys++;
-   if(!boost&&s.boost)stats.skills++
+  race.step(pending[0]?.at===i?pending.shift().move:undefined);
+  if(i%HZ===0){
+   for(const b of race.game.balls)assert.ok([b.x,b.y,b.dx,b.dy].every(Number.isFinite));
+   assert.ok(Number.isFinite(race.game.px));
+   assert.ok(race.game.balls.length<=4)
   }
-  step(s,dt);
-  if(k%120===0){stats.onField+=s.boxes.length;stats.samples++}
-  // Match the server's event buffer drain every ~40 ms.
-  if(k%5===4||s.winner){
-   assert.ok(s.events.length<=24);
-   for(const event of s.events){
-    if(event.type==='burst')stats.chains++;
-    if(event.type==='defuse')stats.defused++
-   }
-   s.events.length=0
-  }
+  if(race.done||!race.game.lives)break
  }
- stats.refills+=s.giftSeq-initial-placed;
- stats.gifts+=placed;
- stats.duration+=s.t;
- return s
+ const s=race.summary();
+ assert.ok(Number.isSafeInteger(s.score)&&s.score>=0);
+ assert.ok(s.stage>=1&&s.stage<=STAGES);
+ assert.ok(s.lives>=0&&s.lives<=5);
+ assert.ok(race.tick>0&&race.tick<=HZ*DURATION);
+ if(s.done){
+  assert.equal(s.stage,STAGES);
+  assert.equal(race.game.kills,1);
+  assert.ok(s.lives>0&&s.score>0)
+ }
+ return {...s,seconds:race.tick/HZ}
 }
 
-test('300 delayed-input gift duels reward precision and stay competitive',t=>{
- const wins=[];
- for(let tier=0;tier<3;tier++){
-  const byStyle=[0,0];
-  const stats={gifts:0,refills:0,volleys:0,samples:0,onField:0,skills:0,chains:0,defused:0,duration:0};
-  for(let seed=91;seed<191;seed++){
-   const hold=seed%2;
-   const s=duel(tier,seed,hold,stats);
-   assert.ok(['sled','boss'].includes(s.winner));
-   assert.ok(s.t>0&&s.t<=DURATION);
-   assert.ok(s.hp>=0&&s.lives>=0&&s.boxes.length<=GIFT_LIMIT);
-   if(s.winner==='sled')byStyle[hold]++
-  }
-  // The old one-box, four-second cooldown capped placement at 15 gifts per minute.
-  // Starting gifts are excluded, so decorative opening rows cannot satisfy this check.
-  assert.ok(stats.gifts*60/stats.duration>=30,'at least double the old placement rate');
-  assert.ok(stats.volleys>0&&stats.skills>0&&stats.chains>0);
-  assert.ok(stats.volleys*BOSS_NEED<=stats.gifts+stats.refills+100*createMatch().boxes.length);
-  wins.push(byStyle[0]+byStyle[1]);
-  t.diagnostic('Tier '+(tier+1)+' sled wins vs timed/held placement: '+byStyle.join('/50, ')+'/50. Per round: '+
-   Object.entries(stats).filter(([k])=>k!=='samples').map(([k,v])=>k+' '+(v/(k==='onField'?stats.samples:100)).toFixed(2)).join(', '))
+test('seeded score courses support full clears and punish unattended play',t=>{
+ // These are standalone practice runs with delayed, imprecise controls.
+ const tiers={
+  idle:null,
+  novice:{delay:39,period:28,lead:.11,error:42},
+  practiced:{delay:24,period:16,lead:.19,error:22,manual:true}
+ };
+ const count=20,results={};
+ for(const [name,controls] of Object.entries(tiers)){
+  const runs=Array.from({length:count},(_,i)=>play(91+i,controls));
+  const avg=(key)=>Math.round(runs.reduce((sum,r)=>sum+r[key],0)/count);
+  const stats=results[name]={
+   clears:runs.filter(r=>r.done).length,
+   lost:runs.filter(r=>!r.lives).length,
+   boss:runs.filter(r=>r.stage===STAGES).length,
+   score:avg('score'),seconds:avg('seconds')
+  };
+  t.diagnostic(name+' ('+count+' runs): '+JSON.stringify(stats))
  }
- t.diagnostic('Sled wins per 100 simulated rounds, increasing precision: '+wins.join(', '));
- assert.ok(wins[0]<wins[1]&&wins[1]<wins[2],wins.join(','));
- assert.ok(wins[1]>=40&&wins[1]<=60,wins.join(','))
+ assert.ok(results.idle.lost>0);
+ assert.ok(results.novice.lost>0);
+ assert.ok(results.practiced.clears>0);
+ assert.ok(results.practiced.score>results.idle.score)
 });

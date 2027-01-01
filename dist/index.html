@@ -15,8 +15,8 @@
 <link rel="stylesheet" href="style.css?v=duel1">
 <link rel="stylesheet" href="shop.css?v=duel1">
 <link rel="stylesheet" href="results.css">
-<link rel="stylesheet" href="duel.css?v=duel3">
-<script type="importmap">{"imports":{"./growth.js":"./growth.js?v=duel1"}}</script>
+<link rel="stylesheet" href="duel.css?v=race4">
+<script type="importmap">{"imports":{"./game.js":"./game.js?v=race4","./growth.js":"./growth.js?v=duel1"}}</script>
 </head>
 <body>
 <audio id="menuLoop" autoplay preload="auto" loop playsinline></audio>
@@ -52,7 +52,7 @@
    <button class="cta" id="start"><svg><use href="#play"/></svg>게임 시작</button>
    <div class="extraModes">
    <button id="rush" class="glass small"><svg><use href="#watch"/></svg>60초 러시</button>
-   <button id="versus" class="glass small"><img src="art/boss.webp" alt="">1:1 대결</button>
+   <button id="versus" class="glass small"><img src="art/cup.webp" alt="">1:1 대결</button>
    </div>
  </div>
  <nav id="dock" aria-label="성장 메뉴">
@@ -61,7 +61,7 @@
    <button data-shop="pets"><span><img id="dockPet" src="art/pet-bunny.webp" alt=""></span>펫</button>
  </nav>
 </main>
-<section id="duel" aria-label="온라인 보스 대결" hidden></section>
+<section id="duel" aria-label="온라인 점수 대결" hidden></section>
 <section id="playfield" hidden aria-label="플레이">
  <div id="hud">
   <div class="info"><b id="level">STAGE 1</b><div id="lives"></div></div>
@@ -81,5 +81,5 @@
 </section>
 <div id="toast" role="status" hidden></div>
 <dialog id="panel" aria-labelledby="heading"><div id="sheet"></div></dialog>
-<script type="module" src="main.js?v=duel3"></script>
+<script type="module" src="main.js?v=race4"></script>
 </body></html>

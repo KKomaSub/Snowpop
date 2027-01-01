@@ -2,7 +2,7 @@
 import {loadout,profile} from './growth.js';
 export const W=432, R=10, clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const BALL_LIMIT=4, SHIELD_LIMIT=2, MAX_AIM=Math.PI/3;
-const patterns=[
+export const patterns=[
  ['...4...','..101..','.02020.','130!031','..1.1..'],
  ['.3.4.3.','0.121.0','10!2!01','.10201.','..131..','...4...'],
  ['01...10','20.4.02','1!020!1','0001000','.31013.','..232..'],
@@ -28,7 +28,8 @@ export const perks={
 };
 function shot(x,y,angle){return {x,y,dx:Math.sin(angle),dy:-Math.cos(angle),r:R,trail:[],pierce:0,last:null,lock:0,empty:0}}
 export class SnowGame {
- constructor(h,mode,emit,rand=Math.random,gear=loadout(profile())) {
+ constructor(h,mode,emit,rand=Math.random,gear=loadout(profile()),course=null) {
+  this.course=course;
   this.H=h;this.py=h-68;this.mode=mode;this.rush=mode==='rush';this.emit=emit;this.random=rand;
   this.time=60;this.score=0;this.stage=1;this.lives=3;this.gauge=0;this.fire=0;this.combo=0;this.chain=0;
   this.longest=0;this.broken=0;this.kills=0;this.perfects=0;this.clock=0;
@@ -87,16 +88,16 @@ export class SnowGame {
  get perfectArea(){return .19*(1+this.permanent.zone/100)+.055*this.mods.star}
  get targets(){return this.boxes.length+(this.boss?1:0)}
  build(first=false){
-  const lvl=this.stage; this.age=0;this.balls=[];this.boxes=[];this.items=[];this.boss=null;
+  const lvl=this.stage,map=this.course?.[lvl-1]; this.age=0;this.balls=[];this.boxes=[];this.items=[];this.boss=null;
   this.wide=0;this.collect=0;this.firstServe=true;this.manualAngle=null;
   this.shield=first?(this.rush?0:1)+this.permanent.armor:(this.permanent.first&&lvl%this.permanent.first===0?1:0);
-  this.combo=0;this.chain=0;this.px=this.goal=W/2;this.fire=0;this.kick=0;this.tilt=(this.random()<.5?1:-1)*(.21+this.random()*.11);
+  this.combo=0;this.chain=0;this.px=this.goal=W/2;this.fire=0;this.kick=0;this.tilt=map?.tilt??(this.random()<.5?1:-1)*(.21+this.random()*.11);
   this.phase=first?'ready':'serve';this.delay=first?0:1.15;this.hits=0;
   const isBoss=!this.rush && lvl%3===0;
-  const layout=isBoss?['1.....1','0.....0','3.....3','.2.!.2.','..121..']:
-   this.rush?rushLayouts[(lvl-1)%rushLayouts.length]:patterns[(lvl-1-Math.floor(lvl/3))%patterns.length];
+  const layout=map?.layout??(isBoss?['1.....1','0.....0','3.....3','.2.!.2.','..121..']:
+   this.rush?rushLayouts[(lvl-1)%rushLayouts.length]:patterns[(lvl-1-Math.floor(lvl/3))%patterns.length]);
   const stride=57,gap=Math.min(55,(this.py*.51-12)/layout.length);
-  const shift=lvl>1?Math.floor(this.random()*5):0;
+  const shift=map?.shift??(lvl>1?Math.floor(this.random()*5):0);
   layout.forEach((line,i)=>[...line].forEach((v,j)=>{
    if(v==='.')return;
    const x=W/2+(j-3)*stride,y=(isBoss?45:39)+i*gap;
@@ -179,7 +180,10 @@ export class SnowGame {
   this.boxes.splice(this.boxes.indexOf(box),1);this.broken++;this.hits++;
   if(this.hits===(this.stage<=2?3:8)||this.hits===22)this.drop(box,'star');
   else if(this.hits===14&&!this.rush&&this.lives===1&&this.stage%3===2)this.drop(box,'heart');
-  else if(this.hits===10||this.hits===19)this.drop(box,!this.shield&&this.random()<.24?'shield':'wide');
+  else if(this.hits===10||this.hits===19){
+   const reward=this.course?.[this.stage-1].drops[this.hits];
+   this.drop(box,reward??(!this.shield&&this.random()<.24?'shield':'wide'));
+  }
   if(box.c===5){
    const radius=84*(1+this.permanent.blast/100);
    for(const other of this.boxes.slice()){
@@ -188,7 +192,12 @@ export class SnowGame {
    if(this.boss&&Math.hypot(this.boss.x-box.x,this.boss.y-box.y)<radius+36)this.damage(this.boss,true);
   }
  }
- drop(box,kind){this.items.push({x:box.x,y:box.y,kind,t:0})}
+ drop(box,kind){
+  const item={x:box.x,y:box.y,kind,t:0};
+  // Each star has its own two angles, even when one racer missed a previous star.
+  if(this.course&&kind==='star')item.fan=this.course[this.stage-1].fans[box.c===6?2:this.hits===22?1:0];
+  this.items.push(item)
+ }
  catchItem(it){
   let label='';
   if(it.kind==='star'){
@@ -196,7 +205,7 @@ export class SnowGame {
    let n=0;
    if(base)for(const side of [-1,1]){
     if(this.balls.length>=BALL_LIMIT)break;
-    this.balls.push(shot(base.x,Math.min(base.y,this.py-15),side*(.27+this.random()*.48)));n++;
+    this.balls.push(shot(base.x,Math.min(base.y,this.py-15),side*(it.fan?.[n]??(.27+this.random()*.48))));n++;
    }
    if(n===0){this.add(500);label='+500'}else label='눈덩이 +'+n;
   }else if(it.kind==='heart'){this.lives=Math.min(5,this.lives+1);label='하트 +1'}
