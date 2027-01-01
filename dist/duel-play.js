@@ -1,11 +1,11 @@
 import {W,clamp} from './game.js';
-import {DuelMotion} from './duel-motion.js?v=race4';
-import {DuelArt,scoreCard} from './duel-art.js?v=race4';
+import {DuelMotion} from './duel-motion.js?v=race5';
+import {DuelArt,scoreCard} from './duel-art.js?v=race5';
 
-const frameHTML=`<div class="dGame"><div class="dBoard">
+const frameHTML=mode=>`<div class="dGame ${mode==='boxes'?'boxRace':'scoreRace'}"><div class="dBoard">
  <div class="raceHUD">
   ${scoreCard('dMine','나')}
-  <div class="raceClock"><span id="dStatus">STAGE 1</span><strong id="dTimer">2:00</strong></div>
+  <div class="raceClock"><span id="dStatus"></span><strong id="dTimer"></strong></div>
   ${scoreCard('dOther','상대')}
   <div class="raceTools">
    <div id="dFever"><span>FEVER</span><div class="track"><div id="dFill"></div></div></div>
@@ -25,12 +25,12 @@ const frameHTML=`<div class="dGame"><div class="dBoard">
  </div>
 </div></div>`;
 
-export function playDuel(root,{seed,fx,vibrate,quit,control}){
- root.innerHTML=frameHTML;
+export function playDuel(root,{seed,mode='score',fx,vibrate,quit,control}){
+ root.innerHTML=frameHTML(mode);
  const $=id=>root.querySelector('#'+id);
  const field=$('dField'),prompt=$('dQuit'),count=$('dCount'),lost=$('dLost');
  const motion=new DuelMotion(seed,effect),game=motion.race.game;
- const art=new DuelArt(root,game);
+ const art=new DuelArt(root,game,mode);
  const abort=new AbortController(),keys=new Set();
  const listen=(el,type,fn)=>el.addEventListener(type,fn,{signal:abort.signal});
  let last=performance.now(),received=last,raf,wait=3,finished=false;

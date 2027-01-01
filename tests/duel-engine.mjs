@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {Race,courseFor,STAGES,HZ,HEIGHT,DURATION} from '../dist/duel-engine.js';
 import {SnowGame,patterns} from '../dist/game.js';
 
-test('two distinct gift silhouettes and a boss, with reproducible, varied maps',()=>{
+test('four distinct gift maps and two different bosses, with reproducible, varied maps',()=>{
  const openers=new Set(),endings=new Set();
  for(let seed=1;seed<=150;seed++){
   const maps=courseFor(seed);
   assert.deepEqual(maps,courseFor(seed));
-  assert.equal(maps.length,3);
+  assert.equal(maps.length,6);
+  assert.equal(new Set(maps.map(m=>m.layout.join(""))).size,STAGES);
   assert.notDeepEqual(maps[0].layout,maps[1].layout);
   openers.add(maps[0].layout.join(''));endings.add(maps[2].layout.join(''));
   for(const [i,m] of maps.entries()){
@@ -16,7 +17,7 @@ test('two distinct gift silhouettes and a boss, with reproducible, varied maps',
    assert.ok(m.layout.some(r=>r.includes('!')));
    const g=new Race(seed).game;
    g.stage=i+1;g.build();
-   assert.equal(!!g.boss,i===2);
+   assert.equal(!!g.boss,(i+1)%3===0);
    for(const b of g.boxes){
     assert.ok(b.x>b.w/2&&b.x<432-b.w/2&&b.y>b.h/2&&b.y<g.py-150);
     if(g.boss)assert.ok(Math.abs(b.x-216)>155||b.y>190)
@@ -84,10 +85,56 @@ test('arcade combo, fever and stage awards are shared, no upgrade dialog in an o
   for(let n=0;n<1.5*HZ;n++)a.step()
  }
  const s=a.summary();assert.equal(s.done,true);assert.equal(g.phase,'clear');
- assert.equal(g.kills,1);
+ assert.equal(g.kills,2);
  for(let i=0;i<2*HZ;i++)a.step({launch:true,x:100,angle:0});
  assert.deepEqual(a.summary(),s);
  assert.equal(g.offers,undefined)
+});
+
+test('both players get the same automatic width perk and shield entering stage four',()=>{
+ const a=new Race(431),b=new Race(431);
+ b.game.lives=1;
+ for(const race of [a,b]){
+  const g=race.game;
+  g.stage=3;g.cleared=2;g.build();g.serve();
+  assert.equal(g.mods.broad,0);
+  while(g.boss)g.damage(g.boss);
+  for(let i=0;i<2*HZ&&g.stage===3;i++)race.step();
+  assert.equal(g.stage,4);assert.equal(g.phase,'serve');
+  assert.equal(g.mods.broad,1);assert.equal(g.shield,1);
+  assert.equal(g.offers,undefined)
+ }
+ assert.equal(a.game.pw,b.game.pw);
+ assert.deepEqual(a.game.mods,b.game.mods);
+ assert.deepEqual(a.game.boxes,b.game.boxes);
+ b.game.shield=0;
+ a.restore(JSON.parse(JSON.stringify(b.snapshot())));
+ assert.equal(a.game.pw,b.game.pw);
+ assert.equal(a.game.shield,0)
+});
+
+test('a cracked ice gift survives JSON restore with its contact lock and counts just once',()=>{
+ const a=new Race(431),g=a.game;
+ g.stage=4;g.build();g.serve();
+ const [ice,intact]=g.boxes.filter(box=>box.hp===2),ball=g.balls[0];
+ Object.assign(ball,{x:ice.x,y:ice.y+ice.h/2,dx:0,dy:-1});
+ assert.equal(g.hitTest(ball,ice),true);
+ assert.equal(ice.hp,1);assert.equal(a.summary().broken,0);
+ assert.ok(ball.lock>0);
+ const b=new Race(431);
+ b.restore(JSON.parse(JSON.stringify(a.snapshot())));
+ const other=b.game,restored=other.boxes.find(box=>box.slot===ice.slot),shot=other.balls[0];
+ assert.equal(restored.hp,1);
+ assert.equal(other.boxes.find(box=>box.slot===intact.slot).hp,2);
+ assert.equal(shot.last,restored);assert.equal(shot.lock,ball.lock);
+ assert.equal(other.hitTest(shot,restored),false);
+ assert.equal(b.summary().broken,0);
+ shot.lock=0;
+ assert.equal(other.hitTest(shot,restored),true);
+ assert.equal(b.summary().broken,1);
+ a.restore(JSON.parse(JSON.stringify(b.snapshot())));
+ assert.equal(a.summary().broken,1);
+ assert.ok(!g.boxes.some(box=>box.slot===ice.slot))
 });
 
 test('JSON checkpoints resume the same trajectory all the way to boss defeat',()=>{

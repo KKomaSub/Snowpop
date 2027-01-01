@@ -1,9 +1,10 @@
-// Each private code maps to one Durable Object. Quick pairs share a queue
+// Each private code maps to one Durable Object. Quick pairs share a per-mode queue
 // object, with an independent Table and clock per pair.
 import {Race,HZ,DURATION,STAGES,INPUT_BUFFER,courseFor} from '../dist/duel-engine.js';
 
 const origins=new Set(['https://snowpop.pages.dev','http://127.0.0.1:4173','http://localhost:4173']);
-const VERSION=4,COUNTDOWN=3,BUFFER_MS=INPUT_BUFFER*1000,MAX_AHEAD=Math.ceil(HZ*.35);
+const VERSION=5,COUNTDOWN=3,BUFFER_MS=INPUT_BUFFER*1000,MAX_AHEAD=Math.ceil(HZ*.35);
+const matchMode=value=>value==='boxes'?'boxes':'score';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const send=(p,msg)=>{try{p.socket.send(JSON.stringify(msg))}catch{/* close / heartbeat handles it */}};
 const close=p=>{try{p.socket.close(1000,'done')}catch{}};
@@ -11,18 +12,19 @@ const reject=(socket,why)=>{send({socket},{type:'error',why});close({socket})};
 
 export default {
  async fetch(request,env){
-  const url=new URL(request.url),mode=url.pathname.slice(1);
-  if(mode==='health')return Response.json({service:'snowpop-duel',version:VERSION,stages:STAGES,duration:DURATION});
+  const url=new URL(request.url),route=url.pathname.slice(1);
+  if(route==='health')return Response.json({service:'snowpop-duel',version:VERSION,stages:STAGES,duration:DURATION});
   if(!origins.has(request.headers.get('Origin')))return new Response('Forbidden',{status:403});
-  if(!['host','join','quick'].includes(mode))return new Response('Not found',{status:404});
+  if(!['host','join','quick'].includes(route))return new Response('Not found',{status:404});
   if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});
   let code='';
-  if(mode==='join'){
+  if(route==='join'){
    code=url.searchParams.get('code');
    if(!/^[0-9]{4}$/.test(code))return new Response('Bad code',{status:400});
-  }else if(mode==='host')code=String(1000+randomSeed()%9000);
+  }else if(route==='host')code=String(1000+randomSeed()%9000);
   url.searchParams.set('code',code);
-  const id=env.ROOMS.idFromName(code||'quick');
+  // Private rooms inherit their host's setting. Quick matching has one queue per ruleset.
+  const id=env.ROOMS.idFromName(code||'quick:'+matchMode(url.searchParams.get('mode')));
   return env.ROOMS.get(id).fetch(new Request(url,request));
  }
 };
@@ -30,19 +32,19 @@ export default {
 export class Arena {
  constructor(){this.waiting=null}
  async fetch(request){
-  const url=new URL(request.url),mode=url.pathname.slice(1),q=url.searchParams;
+  const url=new URL(request.url),route=url.pathname.slice(1),q=url.searchParams;
   const [client,server]=Object.values(new WebSocketPair());
   server.accept();
   const reply=new Response(null,{status:101,webSocket:client});
   if(q.get('v')!==String(VERSION)){reject(server,'version');return reply}
   let table=this.waiting;
-  const quick=mode==='quick';
-  if(mode==='host'&&table){reject(server,'taken');return reply}
-  if(mode==='join'&&(!table||table.players.length===2)){
+  const quick=route==='quick';
+  if(route==='host'&&table){reject(server,'taken');return reply}
+  if(route==='join'&&(!table||table.players.length===2)){
    reject(server,table?'full':'missing');return reply
   }
   if(!table){
-   table=new Table(q.get('code'),()=>{if(this.waiting===table)this.waiting=null});
+   table=new Table(q.get('code'),()=>{if(this.waiting===table)this.waiting=null},q.get('mode'));
    this.waiting=table;
   }
   table.add(server);
@@ -67,7 +69,8 @@ function enqueue(p,m){
 }
 
 export class Table {
- constructor(code,release){
+ constructor(code,release,mode){
+  this.mode=matchMode(mode);
   this.code=code;this.release=release;this.players=[];this.round=0;
   this.phase='room';this.changed=Date.now();
   this.heartbeat=setInterval(()=>this.check(),5000);
@@ -82,7 +85,7 @@ export class Table {
  lobby(){
   for(const p of this.players){
    const peer=this.players.find(o=>o!==p);
-   send(p,{type:'room',code:this.code,ready:p.ready,peer:!!peer,otherReady:!!peer?.ready})
+   send(p,{type:'room',mode:this.mode,code:this.code,ready:p.ready,peer:!!peer,otherReady:!!peer?.ready})
   }
  }
  message(p,raw){
@@ -116,7 +119,7 @@ export class Table {
   while(previous&&courseFor(this.seed)[0].layout.join('')===previous)this.seed=(this.seed+1)>>>0;
   for(const p of this.players){
    Object.assign(p,{again:false,race:new Race(this.seed),queue:new Map(),lastTick:0,seq:0,ack:0});
-   send(p,{type:'start',round:this.round,seed:this.seed})
+   send(p,{type:'start',mode:this.mode,round:this.round,seed:this.seed})
   }
   this.started=Date.now();this.frame(true);
   this.loop=setInterval(()=>this.tick(Date.now()),50)
@@ -147,7 +150,8 @@ export class Table {
    if(outA||outB)return this.finish('lives',outA&&outB?null:outA?b:a);
    const clear=a.race.done&&b.race.done;
    if(clear||next===DURATION*HZ){
-    const diff=a.race.game.score-b.race.game.score;
+    const metric=this.mode==='boxes'?'broken':'score';
+    const diff=a.race.game[metric]-b.race.game[metric];
     return this.finish(clear?'clear':'time',diff===0?null:diff>0?a:b)
    }
   }
@@ -162,7 +166,7 @@ export class Table {
   const snapshots=sync?this.players.map(p=>p.race.snapshot()):[];
   this.players.forEach((p,i)=>{
    const tick=p.race.tick;
-   send(p,{type:'frame',round:this.round,tick,ack:p.ack,wait:this.wait,time:DURATION-tick/HZ,
+   send(p,{type:'frame',mode:this.mode,round:this.round,tick,ack:p.ack,wait:this.wait,time:DURATION-tick/HZ,
     me:summaries[i],other:summaries[1-i],snap:snapshots[i],
     watch:p.race.done?snapshots[1-i]:undefined})
   })
@@ -172,7 +176,7 @@ export class Table {
   if(winner)winner.wins++;
   this.players.forEach((p,i)=>{
    const peer=this.players[1-i];
-   send(p,{type:'result',reason,outcome:!winner?'draw':winner===p?'win':'loss',
+   send(p,{type:'result',mode:this.mode,reason,outcome:!winner?'draw':winner===p?'win':'loss',
     me:p.race.summary(),other:peer.race.summary(),wins:p.wins,otherWins:peer.wins})
   })
  }

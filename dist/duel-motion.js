@@ -1,4 +1,4 @@
-import {Race,HZ,DURATION,INPUT_BUFFER} from './duel-engine.js?v=race4';
+import {Race,HZ,DURATION,INPUT_BUFFER} from './duel-engine.js?v=race5';
 
 // Predict our board immediately. Every server checkpoint replaces the physics state,
 // then only controls the Worker hasn't applied yet are replayed, without repeated FX.

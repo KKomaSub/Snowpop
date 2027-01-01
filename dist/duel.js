@@ -1,6 +1,7 @@
+import {celebrate,finaleTitle} from './duel-finale.js?v=race5';
 import {fmt} from './growth.js';
-import {DURATION,STAGES} from './duel-engine.js?v=race4';
-import {playDuel} from './duel-play.js?v=race4';
+import {DURATION,STAGES} from './duel-engine.js?v=race5';
+import {playDuel} from './duel-play.js?v=race5';
 
 const endpoint='wss://snowpop-duel.ijunu3343-4e8.workers.dev/';
 const icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
@@ -9,11 +10,25 @@ const errors={full:'이미 두 명이 있는 방이에요.',missing:'방을 찾�
 const sled='<span class="dSled">'+picture('pet-bunny.webp')+picture('sled.svg')+'</span>';
 const button=(id,text,cls='dSecondary')=>'<button class="'+cls+'" data-d="'+id+'">'+text+'</button>';
 const closeButton='<button class="dClose glass circle" aria-label="닫기" data-d="back">'+icon('close')+'</button>';
-const rules='<div class="dRules">'+
- '<p><span>'+icon('watch')+'둘 다 완주하거나 '+DURATION+'초가 지나면</span><strong>점수가 높은 쪽이 승리!</strong></p>'+
- '<p><span class="dHearts3" role="img" aria-label="하트 3개">'+picture('heart.webp').repeat(3)+'</span>하트를 다 잃으면 즉시 패배</p></div>';
-const course='<div class="dCourse" role="img" aria-label="선물 스테이지 두 개와 눈사람 보스">'+
- picture('berry.webp')+'<i></i>'+picture('sky.webp')+'<i></i>'+picture('boss.webp')+'</div>'+
+const modes={
+ score:{name:'점수전',art:'cup.webp',goal:'총점이 높은 쪽이 승리!',hint:'콤보와 피버로 점수를 올려요.'},
+ boxes:{name:'상자전',art:'berry.webp',goal:'상자를 더 많이 터뜨리면 승리!',hint:'폭탄과 연쇄 파괴 포함, 보스 타격 제외'}
+};
+function modeLabel(mode){
+ const {name,art}=modes[mode];
+ return '<span class="dModeLabel">'+picture(art)+name+'</span>'
+}
+function selector(mode){
+ return '<div class="dModes" role="group" aria-label="대결 방식">'+
+  Object.keys(modes).map(id=>'<button data-d="'+id+'" aria-pressed="'+(mode===id)+'">'+modeLabel(id)+icon('checked')+'</button>').join('')+'</div>'
+}
+function rules(mode){
+ return '<p><span>'+icon('watch')+'둘 다 완주하거나 '+DURATION+'초가 지나면</span>'+
+  '<strong>'+modes[mode].goal+'</strong><small>'+modes[mode].hint+'</small></p>'+
+  '<p><span class="dHearts3" role="img" aria-label="하트 3개">'+picture('heart.webp').repeat(3)+'</span>하트를 다 잃으면 즉시 패배</p>'
+}
+const course='<div class="dCourse" role="img" aria-label="3, 6스테이지에 눈사람 보스 등장">'+
+ ['berry','sky','boss','honey','plum','boss'].map(id=>picture(id+'.webp')).join('<i></i>')+'</div>'+
  '<p class="dSubtitle">랜덤 '+STAGES+'스테이지를 같은 순서로!</p>';
 function pair(left,right){
  return '<div class="dPair"><div>'+sled+'<b>나</b>'+left+'</div><i class="dVS">VS</i><div>'+sled+'<b>상대</b>'+right+'</div></div>'
@@ -21,14 +36,15 @@ function pair(left,right){
 function readyTag(ready){
  return ready?'<span class="dReady">'+icon('checked')+'준비 완료</span>':'<span>준비 중</span>'
 }
-function scoreTag(p,won){
- return '<strong'+(won?' class="dWinner"':'')+'>'+fmt(p.score)+'점</strong>'+
+function scoreTag(p,won,mode){
+ const value=mode==='boxes'?fmt(p.broken)+'개':fmt(p.score)+'점';
+ return '<strong'+(won?' class="dWinner"':'')+'>'+value+'</strong>'+
   '<span>'+picture('heart.webp','하트')+p.lives+' <small>'+(p.done?'완주':p.stage+'/'+STAGES+' 스테이지')+'</small></span>'
 }
 
 export function createDuel(root,{fx,vibrate,battle,exit}){
  let view='',ws=null,keepalive,deadline,code='',round=0,match=null,again=false;
- let lastSeen=0,attempts=0;
+ let lastSeen=0,attempts=0,mode='score';
  const $=id=>root.querySelector('#'+id);
  const send=m=>{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify(m))};
  function stopGame(){
@@ -45,7 +61,8 @@ export function createDuel(root,{fx,vibrate,battle,exit}){
  }
  function home(message=''){
   disconnect();root.hidden=false;code='';
-  page('menu','1:1 점수 대결',course+rules+
+  page('menu','1:1 대결',selector(mode)+course+
+   '<div class="dRules" id="dRules" aria-live="polite">'+rules(mode)+'</div>'+
    button('host','방 만들기','dPrimary')+
    '<form id="dJoin"><input id="dCode" type="text" inputmode="numeric" maxlength="4" autocomplete="off" enterkeyhint="go" placeholder="방 코드 4자리" aria-label="방 코드 4자리"><button class="dSecondary">입장</button></form>'+
    '<p role="status" class="dError" id="dError">'+message+'</p>'+
@@ -72,12 +89,12 @@ export function createDuel(root,{fx,vibrate,battle,exit}){
   }
   home(errors[reason]||errors.offline)
  }
- function connect(mode,join='',retry=false){
+ function connect(route,join='',retry=false){
   disconnect();if(!retry)attempts=0;
-  page('connect',mode==='quick'?'빠른 대전':'1:1 점수 대결','<div class="dSearch">'+sled+'</div><p class="dStatus">대결 서버 연결 중…</p>'+button('back','취소'));
-  const q=new URLSearchParams({code:join,v:4});
+  page('connect',route==='quick'?'빠른 대전':'1:1 대결','<div class="dSearch">'+sled+'</div><p class="dStatus">대결 서버 연결 중…</p>'+button('back','취소'));
+  const q=new URLSearchParams({mode,code:join,v:5});
   let socket;
-  try{socket=new WebSocket(endpoint+mode+'?'+q)}catch{return offline('offline')}
+  try{socket=new WebSocket(endpoint+route+'?'+q)}catch{return offline('offline')}
   ws=socket;lastSeen=Date.now();
   deadline=setTimeout(()=>offline('offline'),11000);
   socket.onmessage=e=>{
@@ -96,7 +113,7 @@ export function createDuel(root,{fx,vibrate,battle,exit}){
      }
      break;
     case 'error':
-     if(m.why==='taken'&&attempts++<2)connect(mode,join,true);
+     if(m.why==='taken'&&attempts++<2)connect(route,join,true);
      else offline(m.why);
      break;
     case 'gone':case 'expired':offline(m.type);break
@@ -109,40 +126,43 @@ export function createDuel(root,{fx,vibrate,battle,exit}){
   },5000)
  }
  function room(m){
-  code=m.code;
+  // A participant joining by code or invitation always follows the host.
+  code=m.code;mode=m.mode;
   if(!m.peer){
    if(!code){
-    page('wait','빠른 대전','<div class="dSearch">'+sled+'</div><p class="dStatus">상대를 찾고 있어요…</p>'+button('back','매칭 취소'));
+    page('wait','빠른 대전',modeLabel(mode)+'<div class="dSearch">'+sled+'</div><p class="dStatus">상대를 찾고 있어요…</p>'+button('back','매칭 취소'));
     return
    }
-   page('wait','친구 초대',
+   page('wait','친구 초대',modeLabel(mode)+
     '<div class="dSearch">'+sled+'</div>'+
     '<div class="dInvite"><span>방 코드</span><strong>'+code+'</strong></div>'+
     button('copy','초대 링크 복사','dPrimary')+'<p role="status" id="dCopy" class="dStatus">친구의 입장을 기다리는 중…</p>');
    return
   }
   if(view!=='room'){vibrate(26);fx('reward',.52)}
-  page('room','대결 준비',pair(readyTag(m.ready),readyTag(m.otherReady))+
+  page('room','대결 준비',modeLabel(mode)+pair(readyTag(m.ready),readyTag(m.otherReady))+
    '<p class="dSubtitle">랜덤 '+STAGES+'스테이지를 같은 순서로!</p>'+
    '<p class="dGear">캔디 썰매 / 모찌 자동 스킬 / 개인 강화 없음</p>'+
-   rules+'<button class="dPrimary" data-d="ready" '+(m.ready?'disabled':'')+'>'+
+   '<div class="dRules">'+rules(mode)+'</div><button class="dPrimary" data-d="ready" '+(m.ready?'disabled':'')+'>'+
    (m.ready?'상대를 기다리는 중…':m.otherReady?'준비하고 시작':'준비 완료')+'</button>')
  }
  function start(m){
-  stopGame();round=m.round;view='game';battle(true);again=false;
-  match=playDuel(root,{seed:m.seed,fx,vibrate,quit:()=>home(),control:action=>send({type:'input',round,...action})})
+  stopGame();mode=m.mode;round=m.round;view='game';battle(true);again=false;
+  match=playDuel(root,{seed:m.seed,mode,fx,vibrate,quit:()=>home(),control:action=>send({type:'input',round,...action})})
  }
  function result(m){
-  stopGame();
+  stopGame();mode=m.mode;
   const won=m.outcome==='win',draw=m.outcome==='draw';
   const reason={lives:m.me.lives===m.other.lives?'동시에 하트 소진':won?'상대 하트 소진':'내 하트 소진',
    clear:'두 명 모두 완주',time:'시간 종료',left:'상대 기권'}[m.reason];
-  page('result',draw?'무승부':won?'승리!':'패배',
-   '<p class="dSubtitle">'+reason+'</p>'+pair(scoreTag(m.me,won),scoreTag(m.other,!won&&!draw))+
+  page('result',finaleTitle(m.outcome),
+   '<p class="dReason">'+modeLabel(mode)+reason+'</p>'+pair(scoreTag(m.me,won,mode),scoreTag(m.other,!won&&!draw,mode))+
    '<p class="dSeries">'+picture('cup.webp')+'이번 대결 전적 <strong>'+m.wins+' : '+m.otherWins+'</strong></p>'+
    '<button id="dAgain" class="dPrimary" data-d="again">'+icon('retry')+'새 맵으로 재대결</button>'+
    '<div class="dPairActions">'+button('back','다른 대결')+button('exit','처음으로')+'</div>');
-  fx(draw?'pop':won?'reward':'fall',.65);vibrate(won?36:15)
+  celebrate(root,m.outcome);
+  fx(draw?'pop':won?'reward':'fall',.65);
+  vibrate(draw?15:won?[25,55,25,55,42]:[35,80,20])
  }
  async function copy(){
   const link=location.origin+location.pathname+'?duel='+code,el=$('dCopy');
@@ -165,6 +185,11 @@ export function createDuel(root,{fx,vibrate,battle,exit}){
   const id=e.target.closest('[data-d]')?.dataset.d;
   if(!id)return;
   fx('pop',.23,1.22);
+  if(id==='score'||id==='boxes'){
+   mode=id;
+   for(const btn of root.querySelectorAll('.dModes button'))btn.setAttribute('aria-pressed',String(btn.dataset.d===mode));
+   $('dRules').innerHTML=rules(mode)
+  }
   if(id==='back')back();
   if(id==='exit')leave();
   if(id==='host'||id==='quick')connect(id);

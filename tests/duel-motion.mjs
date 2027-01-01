@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DuelMotion} from '../dist/duel-motion.js';
-import {Race,HZ,INPUT_BUFFER} from '../dist/duel-engine.js';
+import {Race,HZ,INPUT_BUFFER,STAGES} from '../dist/duel-engine.js';
 
 const packet=(r,ack=0)=>({
  wait:0,snap:JSON.parse(JSON.stringify(r.snapshot())),me:r.summary(),tick:r.tick,ack
@@ -42,7 +42,7 @@ test('a dropped frame cannot run ahead forever, a subsequent checkpoint repairs 
 test('the mirrored scores come from the server and only a finisher switches to observation',()=>{
  const m=new DuelMotion(1,()=>{}),r=new Race(1),peer=new Race(1);
  m.receive(packet(r),0);m.input({x:222});
- r.done=true;r.game.cleared=3;r.game.stage=3;r.game.score=37000;
+ r.done=true;r.game.cleared=STAGES;r.game.stage=STAGES;r.game.score=37000;
  for(let i=0;i<25;i++){r.step();peer.step(i===0?{launch:true,angle:.1}:undefined)}
  const msg={...packet(r),other:peer.summary(),watch:peer.snapshot()};
  m.receive(msg,285);

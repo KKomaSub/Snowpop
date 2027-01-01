@@ -51,7 +51,7 @@ function play(seed,controls){
  assert.ok(race.tick>0&&race.tick<=HZ*DURATION);
  if(s.done){
   assert.equal(s.stage,STAGES);
-  assert.equal(race.game.kills,1);
+  assert.equal(race.game.kills,STAGES/3);
   assert.ok(s.lives>0&&s.score>0)
  }
  return {...s,seconds:race.tick/HZ}
@@ -71,8 +71,8 @@ test('seeded score courses support full clears and punish unattended play',t=>{
   const stats=results[name]={
    clears:runs.filter(r=>r.done).length,
    lost:runs.filter(r=>!r.lives).length,
-   boss:runs.filter(r=>r.stage===STAGES).length,
-   score:avg('score'),seconds:avg('seconds')
+   middle:runs.filter(r=>r.stage>=4).length,boss:runs.filter(r=>r.stage===STAGES).length,
+   broken:avg('broken'),score:avg('score'),seconds:avg('seconds')
   };
   t.diagnostic(name+' ('+count+' runs): '+JSON.stringify(stats))
  }

@@ -102,7 +102,7 @@ export class SnowGame {
    if(v==='.')return;
    const x=W/2+(j-3)*stride,y=(isBoss?45:39)+i*gap;
    const ice=!isBoss && !this.rush && lvl>=4 && v!=='!' && (i+j+lvl)%5===0;
-   this.boxes.push({x,y,base:x,w:51,h:gap*.91,c:v==='!'?5:(Number(v)+shift)%5,row:i,
+   this.boxes.push({slot:i*7+j,x,y,base:x,w:51,h:gap*.91,c:v==='!'?5:(Number(v)+shift)%5,row:i,
     hp:ice?2:1,flash:0,moving:!isBoss&&lvl>=2&&i%2===1});
   }));
   if(isBoss){
@@ -301,7 +301,7 @@ export class SnowGame {
    this.delay-=dt;
    if(this.delay>0)return;
    if(this.phase==='clear'){
-    if(!this.rush && this.stage%3===0){
+    if(!this.rush && !this.course && this.stage%3===0){
      const pool=Object.keys(perks).filter(k=>k==='life'?this.lives<5:k==='rich'||this.mods[k]<2);
      this.offers=[];
      while(pool.length&&this.offers.length<3)this.offers.push(pool.splice(Math.floor(this.random()*pool.length),1)[0]);

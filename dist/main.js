@@ -1,6 +1,6 @@
 import {createAudio} from './audio.js';
 import {W,SnowGame,perks} from './game.js';
-import {preload,Painter,snowGlobe} from './paint.js?v=race4';
+import {preload,Painter,snowGlobe} from './paint.js?v=race5';
 import {profile,progress,fmt,loadout,startMeter,settle,slot} from './growth.js';
 import {resultsHTML,roundRewards} from './results.js';
 import {workshop,levelPanel} from './shop.js?v=aim2';
@@ -358,7 +358,7 @@ async function enterDuel(code=''){
  main.inert=true;
  try{
   if(!duel){
-   const {createDuel}=await import('./duel.js?v=race4');
+   const {createDuel}=await import('./duel.js?v=race5');
    duel=createDuel($('duel'),{
     fx,vibrate,
     battle:active=>{
